@@ -10,6 +10,12 @@ GPU. No webview, no Node.js; a release build is about 1 MB.
   <img src="../docs/public/desktop-dark.png" alt="The same window in the dark appearance" width="330">
 </p>
 
+## Download
+
+macOS (`.dmg`), Windows (installer or portable `.zip`) and Linux (`.deb`,
+`.tar.gz`) packages are on the
+[releases](https://github.com/hunghg255/ctun/releases) tagged `desktop-v*`.
+
 ## Build
 
 Zig 0.17.0. On Linux the app loads GTK 3 at run time; a Mac needs Xcode or
@@ -21,7 +27,12 @@ zig build run -- 3000                           # and start a tunnel to port 300
 zig build test                                  # unit and view tests, no window
 zig build -Doptimize=ReleaseSmall -Dstrip=true  # zig-out/bin/ctun
 test/e2e.sh                                     # the app, headless, against a fake cloudflared
+myzig build                                     # packages, with the myzig CLI (myzig.zon)
 ```
+
+To release, set `.version` in `build.zig.zon`, then make a release with the
+tag `desktop-v<version>`: the `release-desktop` workflow attaches the
+packages for every system.
 
 ## Layout
 

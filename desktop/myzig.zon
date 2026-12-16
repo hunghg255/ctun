@@ -1,0 +1,13 @@
+// The app, for the myzig CLI: `myzig build` makes its packages.
+.{
+    .name = "ctun",
+    .identifier = "dev.ctun.desktop",
+    .executable = "ctun",
+    .icon = "resources/icon.png",
+    .copyright = "MIT License",
+    .linux = .{
+        .comment = "Tunnel a local server through a Cloudflare Quick Tunnel",
+        .categories = .{ "Network", "Development" },
+        .command = "ctun-desktop",
+    },
+}

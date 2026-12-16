@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -20,6 +21,18 @@ pub fn build(b: *std.Build) void {
         },
     });
     if (win32_res) |res| if (target.result.os.tag == .windows) root.addObjectFile(.{ .cwd_relative = res });
+
+    // Zig finds the macOS SDK by itself only for the native target. A Mac
+    // building for an explicit one (`myzig build --arch universal` passes
+    // aarch64-macos, then x86_64-macos) gets the SDK's paths from xcrun.
+    if (target.result.os.tag == .macos and builtin.os.tag == .macos) {
+        const sdk = std.mem.trim(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), " \r\n");
+        for ([_]*std.Build.Module{ root, dep.module("myzig"), dep.module("mainthread") }) |m| {
+            m.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+            m.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) });
+            m.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+        }
+    }
 
     const exe = b.addExecutable(.{ .name = "ctun", .root_module = root });
     // Set by `myzig build`: a Windows app that opens no console.

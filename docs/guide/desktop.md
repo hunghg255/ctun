@@ -13,6 +13,21 @@ It is written in [Zig](https://ziglang.org) with
 [myzig](https://github.com/hunghg255/myzig), which draws the window with
 the GPU: no webview, no Node.js. A release build is about 1 MB.
 
+## Download
+
+From the [releases](https://github.com/hunghg255/ctun/releases) tagged
+`desktop-v*`:
+
+| System                              | Package                                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS 12+ (Apple silicon and Intel) | `ctun-<version>-universal.dmg`                                                                                                       |
+| Windows 10+                         | `ctun-setup-<version>-x86_64.exe` (installer) or `ctun-portable-<version>-x86_64.zip`; `aarch64` for ARM                             |
+| Linux (GTK 3)                       | `ctun_<version>_amd64.deb` (`ctun-desktop` on the command line) or `ctun-<version>-linux-x86_64.tar.gz`; `arm64` / `aarch64` for ARM |
+
+The builds are not signed yet. On macOS, right-click the app and choose
+**Open** the first time; on Windows, choose **More info**, then **Run
+anyway**.
+
 ## What it does
 
 - **Local server:** a port (`3000`), a host and port (`localhost:5173`) or
@@ -60,6 +75,18 @@ test/e2e.sh                           # the app, headless, against a fake cloudf
 
 The `desktop` workflow builds and tests it on all three systems for every
 change, and uploads the binaries as artifacts.
+
+## Releasing
+
+1. Set `.version` in `desktop/build.zig.zon`, and merge it.
+2. Make a release on GitHub with a new tag `desktop-v<version>` on
+   `master`, or push that tag.
+
+The `release-desktop` workflow builds the myzig CLI at the commit the app
+depends on, runs `myzig build` for macOS (universal), Linux and Windows
+(x86_64 and aarch64), and attaches the packages to the release. It fails
+when the tag and `build.zig.zon` disagree. These tags do not start with
+`v`, so they never publish the npm package.
 
 ## Settings
 
