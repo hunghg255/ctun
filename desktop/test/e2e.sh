@@ -29,17 +29,27 @@ run() {
 online=$(cache online online.sh)
 fail=$(cache fail fail.sh)
 
-run online "$online" 8080 --myzig-script="live:2;visible:Online;visible:Connected · sin01 · 198.41.200.13;visible:Forwarding to http://localhost:8080;visible:Copy"
-run stop "$online" 8080 --myzig-script="live:2;click:Stop;live:1.5;visible:Idle;visible:Start"
+# Every name resolves but "notyet-…", over a local DNS-over-HTTPS stand-in.
+port=$((20000 + $$ % 20000))
+python3 "$here/doh.py" "$port" &
+doh=$!
+trap 'kill $doh 2>/dev/null; rm -rf "$work"' EXIT
+export CTUN_DOH_URL="http://127.0.0.1:$port/dns-query"
+sleep 1
+
+run online "$online" 8080 --myzig-script="live:3;visible:Online;visible:1 online;visible:Connected · sin01 · 198.41.200.13;visible:http://localhost:8080;visible:Open in browser"
+run several "$online" 8080 5173 3000 --myzig-script="live:3;visible:3 online;visible:http://localhost:5173;visible:http://localhost:3000"
+FAKE_TUNNEL_WORDS=notyet-otter-lamp run dns "$online" 8080 --myzig-script="live:3;visible:Connecting;visible:Waiting for the URL's DNS…"
+run stop "$online" 8080 --myzig-script="live:3;click:Stop;live:1.5;visible:Stopped;visible:Restart;visible:Idle"
 run failed "$fail" 8080 --myzig-script="live:1.5;visible:Error;visible:The tunnel stopped"
 run consent "$work/empty" --myzig-script="click:Start;visible:Accept and install"
-run invalid "$work/empty" 70000 --myzig-script="visible:Error"
+run invalid "$work/empty" --myzig-script="click:3000, localhost:5173 or http://…;type:70000;click:Start;visible:Enter a port between 1 and 65535."
 
 # No download yet, but cloudflared on the PATH (Homebrew, a package).
 mkdir -p "$work/bin"
 cp "$here/fake/online.sh" "$work/bin/cloudflared"
 chmod +x "$work/bin/cloudflared"
-PATH="$work/bin:$PATH" run path "$work/empty2" 8080 --myzig-script="live:2;visible:Online;visible:Using $work/bin/cloudflared"
+PATH="$work/bin:$PATH" run path "$work/empty2" 8080 --myzig-script="live:3;visible:Online;visible:Using $work/bin/cloudflared"
 
 # cloudflared must not outlive the app.
 sleep 0.5
