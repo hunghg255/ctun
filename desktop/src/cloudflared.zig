@@ -174,5 +174,6 @@ test asset {
 test binPath {
     const p = try binPath(std.testing.allocator, "/cache/ctun");
     defer std.testing.allocator.free(p);
-    try std.testing.expectEqualStrings("/cache/ctun/cloudflared." ++ version ++ exe_suffix, p);
+    // `\` on Windows.
+    try std.testing.expectEqualStrings("/cache/ctun" ++ std.fs.path.sep_str ++ "cloudflared." ++ version ++ exe_suffix, p);
 }
