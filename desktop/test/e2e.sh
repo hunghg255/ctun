@@ -47,6 +47,7 @@ run() {
 
 online=$(cache online online.sh)
 fail=$(cache fail fail.sh)
+hang=$(cache hang hang.sh)
 
 # Every name resolves but "notyet-…", over a local DNS-over-HTTPS stand-in.
 port=$((20000 + $$ % 20000))
@@ -61,6 +62,7 @@ run online "$online" "live:6;visible:Online;visible:1 online;visible:Connected �
 run several "$online" "live:6;visible:3 online;visible:http://localhost:5173;visible:http://localhost:3000" 8080 5173 3000
 (export FAKE_TUNNEL_WORDS=notyet-otter-lamp; run dns "$online" "live:6;visible:Connecting;visible:Waiting for the URL's DNS…" 8080)
 run stop "$online" "live:6;click:Stop;live:1.5;visible:Stopped;visible:Restart;visible:Idle" 8080
+(export CTUN_START_TIMEOUT_MS=2000; run timeout "$hang" "live:4;visible:Error;visible:Restart" 8080)
 run failed "$fail" "live:3;visible:Error;visible:The tunnel stopped" 8080
 run consent "$work/empty" "click:Start;visible:Accept and install"
 run invalid "$work/empty" "click:3000, localhost:5173 or http://…;type:70000;click:Start;visible:Enter a port between 1 and 65535."
@@ -78,7 +80,7 @@ chmod +x "$work/bin/cloudflared"
 
 # cloudflared must not outlive the app.
 sleep 0.5
-if pgrep -f "$work/online/cloudflared" >/dev/null || pgrep -f "$work/bin/cloudflared" >/dev/null; then
+if pgrep -f "$work/online/cloudflared" >/dev/null || pgrep -f "$work/bin/cloudflared" >/dev/null || pgrep -f "$work/hang/cloudflared" >/dev/null; then
   echo "cloudflared is still running" >&2
   exit 1
 fi
