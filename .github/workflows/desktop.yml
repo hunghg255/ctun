@@ -1,0 +1,39 @@
+name: desktop
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: GTK (Linux apps load it at run time)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && (sudo apt-get install -y libgtk-3-0t64 || sudo apt-get install -y libgtk-3-0)
+      - run: zig fmt --check src build.zig build.zig.zon
+      - run: zig build test --summary all
+      - run: zig build -Doptimize=ReleaseSmall -Dstrip=true
+      - name: End to end, against a fake cloudflared
+        if: runner.os != 'Windows'
+        run: ./test/e2e.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ctun-desktop-${{ runner.os }}
+          path: desktop/zig-out/bin/

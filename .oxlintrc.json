@@ -10,7 +10,15 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["dist", "coverage", "docs/.vitepress/cache", "docs/.vitepress/dist"],
+  "ignorePatterns": [
+    "dist",
+    "coverage",
+    "docs/.vitepress/cache",
+    "docs/.vitepress/dist",
+    "desktop/zig-out",
+    "desktop/zig-pkg",
+    "desktop/.zig-cache"
+  ],
   "rules": {
     "no-console": "off",
     "unicorn/no-process-exit": "off",
