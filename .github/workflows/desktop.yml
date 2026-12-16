@@ -33,6 +33,14 @@ jobs:
       - name: End to end, against a fake cloudflared
         if: runner.os != 'Windows'
         run: ./test/e2e.sh
+        env:
+          E2E_OUT: ${{ runner.temp }}/e2e
+      - name: What the window showed, when the end-to-end test failed
+        if: failure() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ runner.os }}
+          path: ${{ runner.temp }}/e2e
       - uses: actions/upload-artifact@v4
         with:
           name: ctun-desktop-${{ runner.os }}
