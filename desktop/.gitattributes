@@ -1,0 +1,5 @@
+# zig fmt wants LF, and sh runs scripts with LF; Windows checkouts would
+# otherwise turn them into CRLF.
+*.zig text eol=lf
+*.zon text eol=lf
+*.sh text eol=lf
