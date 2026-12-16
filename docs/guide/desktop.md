@@ -85,7 +85,9 @@ change, and uploads the binaries as artifacts.
 The `release-desktop` workflow builds the myzig CLI at the commit the app
 depends on, runs `myzig build` for macOS (universal), Linux and Windows
 (x86_64 and aarch64), and attaches the packages to the release. It fails
-when the tag and `build.zig.zon` disagree. These tags do not start with
+when the tag and `build.zig.zon` disagree. To redo a release's packages,
+run the workflow by hand (**Actions → release-desktop → Run workflow**) with
+the tag. These tags do not start with
 `v`, so they never publish the npm package.
 
 ## Settings
