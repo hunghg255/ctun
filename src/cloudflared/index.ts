@@ -3,13 +3,9 @@
  *
  * Check main license for more information
  */
-export { cloudflaredBinPath, cloudflaredNotice } from "./constants";
+export { CLOUDFLARED_VERSION, cloudflaredBinPath, cloudflaredNotice } from "./constants";
 export { installCloudflared } from "./install";
+export type { InstallOptions, InstallProgress } from "./install";
 export { startCloudflaredTunnel } from "./tunnel";
-export {
-  service,
-  identifier,
-  MACOS_SERVICE_PATH,
-  AlreadyInstalledError,
-  NotInstalledError,
-} from "./service";
+export type { CloudflaredTunnel } from "./tunnel";
+export type { Connection } from "./types";

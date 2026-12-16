@@ -8,3 +8,5 @@ types
 *.log*
 *.conf*
 *.env*
+docs/.vitepress/cache
+docs/.vitepress/dist

@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  A script create a tunnel to your localhost use Cloudflare Argo Tunnel
+  Tunnel your local HTTP(s) server to the world! Powered by Cloudflare Quick Tunnels.
 </p>
 
 <p align="center">
@@ -12,82 +12,72 @@
   <a href="https://www.npmjs.com/package/ctun" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/npm/dt/ctun.svg?logo=npm" alt="NPM Downloads" /></a>
   <a href="https://bundlephobia.com/result?p=ctun" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/bundlephobia/minzip/ctun" alt="Minizip" /></a>
   <a href="https://github.com/hunghg255/ctun/graphs/contributors" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/all_contributors-1-orange.svg" alt="Contributors" /></a>
-  <a href="https://github.com/hunghg255/ctun/blob/main/LICENSE" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/github/license/hunghg255/ctun" alt="License" /></a>
+  <a href="https://github.com/hunghg255/ctun/blob/master/LICENSE" target="_blank" rel="noopener noreferrer"><img src="https://badgen.net/github/license/hunghg255/ctun" alt="License" /></a>
 </p>
+
+📖 **Documentation:** https://hunghg255.github.io/ctun/
 
 ## Usage (CLI)
 
-Globally run tunnel with `npx`:
-
 ```sh
-npx ctun@latest --url http://localhost:3000
+npx ctun@latest 3000                    # port
+npx ctun@latest http://localhost:5173   # or full URL
 ```
 
-Use `npx ctun --help` for more usage info.
+The public URL (and a QR code) is shown as soon as the tunnel is reachable:
 
-## Result
+```
+◇  ctun v1.0.0 ───────────────────────────────────────╮
+│  Local:    http://localhost:3000                     │
+│  Network:  http://192.168.1.20:3000                  │
+│  Public:   https://some-random-words.trycloudflare.com│
+│  ...QR code...                                       │
+│  Press Ctrl+C to exit.                               │
+╰──────────────────────────────────────────────────────╯
+```
 
-![ads](https://private-user-images.githubusercontent.com/42096908/335439503-352de869-90c8-43e7-8f12-2537c0c0b1b7.png?jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3MTcxMjc3NjUsIm5iZiI6MTcxNzEyNzQ2NSwicGF0aCI6Ii80MjA5NjkwOC8zMzU0Mzk1MDMtMzUyZGU4NjktOTBjOC00M2U3LThmMTItMjUzN2MwYzBiMWI3LnBuZz9YLUFtei1BbGdvcml0aG09QVdTNC1ITUFDLVNIQTI1NiZYLUFtei1DcmVkZW50aWFsPUFLSUFWQ09EWUxTQTUzUFFLNFpBJTJGMjAyNDA1MzElMkZ1cy1lYXN0LTElMkZzMyUyRmF3czRfcmVxdWVzdCZYLUFtei1EYXRlPTIwMjQwNTMxVDAzNTEwNVomWC1BbXotRXhwaXJlcz0zMDAmWC1BbXotU2lnbmF0dXJlPWU2MGIzZDBmZTc1MzI0ZDUyZDBjYTI4NmM5NGZjODhkNGJjYTQyODE3ZDBjZTNiZDQ2YTlhZDRiNjgwNTBkOGImWC1BbXotU2lnbmVkSGVhZGVycz1ob3N0JmFjdG9yX2lkPTAma2V5X2lkPTAmcmVwb19pZD0wIn0.JzmRpeyw_EV5MfPGiNHozCAqW1hWsYBbAHESfyxJmUs)
+Options: `--url`, `--port`, `--hostname`, `--protocol`, `--verify-tls`, `-y/--yes`
+(accept the Cloudflare license, for CI), `--no-qr`, `--timeout <ms>`.
+Run `npx ctun --help` for details.
 
 ## Usage (API)
 
-Install package:
+```sh
+npm install ctun
+```
+
+```ts
+import { startTunnel } from "ctun";
+
+const tunnel = await startTunnel({ port: 3000 });
+if (tunnel) {
+  console.log(await tunnel.getURL());
+  await tunnel.waitForConnection(); // URL is reachable now
+  // ...
+  await tunnel.close();
+}
+```
+
+| Option                   | Default                          | Description                                   |
+| ------------------------ | -------------------------------- | --------------------------------------------- |
+| `url`                    | `{protocol}://{hostname}:{port}` | Local server URL                              |
+| `port`                   | `3000`                           | Used when `url` is not set                    |
+| `hostname`               | `localhost`                      | Used when `url` is not set                    |
+| `protocol`               | `http`                           | Used when `url` is not set                    |
+| `verifyTLS`              | `false`                          | Verify the local server TLS certificate       |
+| `acceptCloudflareNotice` | `false`                          | Skip the license prompt when installing       |
+| `timeout`                | `60000`                          | Max ms to wait for the URL / first connection |
+
+## Development
 
 ```sh
-# npm
-npm install ctun
-
-# yarn
-yarn add ctun
-
-# pnpm
-pnpm install ctun
+pnpm install
+pnpm build      # tsdown
+pnpm lint       # oxlint + oxfmt --check
+pnpm typecheck  # TypeScript 7
+pnpm test
+pnpm docs:dev   # VitePress docs (deployed to GitHub Pages)
 ```
-
-Import:
-
-```ts
-// ESM
-import { startTunnel } from "ctun";
-```
-
-Start tunnel:
-
-```ts
-const tunnel = await startTunnel({ port: 3000 });
-```
-
-## Options
-
-### `url`
-
-- Default: `{protocol}://{hostname}:{port}`
-
-The local server URL to tunnel.
-
-### `port`
-
-- Default: `3000`
-
-The local server PORT (only effective if `url` is not provided).
-
-### `hostname`
-
-- Default: `localhost`
-
-The local server hostname (only effective if `url` is not provided).
-
-### `protocol`
-
-- Default: `http`
-
-The local server protocol (only effective if `url` is not provided).
-
-### `verifyTLS`
-
-- Default: `false`
-
-Verify local server TLS certificate.
 
 ## License
 

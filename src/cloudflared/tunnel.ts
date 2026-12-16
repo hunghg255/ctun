@@ -3,99 +3,125 @@
  *
  * Check main license for more information
  */
-import { spawn, ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import type { Connection } from "./types";
 import {
   cloudflaredBinPath,
   connRegex,
+  errorRegex,
+  indexRegex,
   ipRegex,
   locationRegex,
-  indexRegex,
+  urlRegex,
 } from "./constants";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  // Avoid unhandled rejections when the consumer only awaits some of them
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
+
+export interface CloudflaredTunnel {
+  /** The public URL of the tunnel */
+  url: Promise<string>;
+  /** Resolves once the first edge connection is registered (the URL is reachable) */
+  connection: Promise<Connection>;
+  /** Spawned cloudflared process */
+  child: ChildProcess;
+  /** Stop the cloudflared process and wait for it to exit */
+  stop: () => Promise<void>;
+}
+
 /**
- *  Create a tunnel.
- * @param options The options to pass to cloudflared.
- * @returns
+ * Start a cloudflared quick tunnel.
+ *
+ * @param args Extra cloudflared CLI arguments (e.g. `["--url", "http://localhost:3000"]`).
+ * @param bin Path to the cloudflared binary.
  */
 export function startCloudflaredTunnel(
-  options: Record<string, string | number | null> = {},
-): {
-  /** The URL of the tunnel */
-  url: Promise<string>;
-  /** The connections of the tunnel */
-  connections: Promise<Connection>[];
-  /** Spwaned cloudflared process */
-  child: ChildProcess;
-  /** Stop the cloudflared process */
-  stop: ChildProcess["kill"];
-} {
-  const args: string[] = ["tunnel"];
-  for (const [key, value] of Object.entries(options)) {
-    if (typeof value === "string") {
-      args.push(`${key}`, value);
-    } else if (typeof value === "number") {
-      args.push(`${key}`, value.toString());
-    } else if (value === null) {
-      args.push(`${key}`);
-    }
-  }
-  if (args.length === 1) {
-    args.push("--url", "localhost:8080");
-  }
-
-  const child = spawn(cloudflaredBinPath, args, {
+  args: string[],
+  bin: string = cloudflaredBinPath,
+): CloudflaredTunnel {
+  const child = spawn(bin, ["tunnel", "--no-autoupdate", ...args], {
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   });
 
-  if (process.env.DEBUG) {
-    child.stdout.pipe(process.stdout);
-    child.stderr.pipe(process.stderr);
-  }
+  const url = deferred<string>();
+  const connection = deferred<Connection>();
 
-  const urlRegex = /\|\s+(https?:\/\/\S+)/;
-  let urlResolver: (value: string | PromiseLike<string>) => void = () =>
-    undefined;
-  let urlRejector: (reason: unknown) => void = () => undefined;
-  const url = new Promise<string>(
-    (...pair) => ([urlResolver, urlRejector] = pair),
-  );
+  let lastError = "";
+  let exited = false;
 
-  const connectionResolvers: ((
-    value: Connection | PromiseLike<Connection>,
-  ) => void)[] = [];
-  const connectionRejectors: ((reason: unknown) => void)[] = [];
-  const connections: Promise<Connection>[] = [];
-  for (let i = 0; i < 1; i++) {
-    connections.push(
-      new Promise<Connection>(
-        (...pair) => ([connectionResolvers[i], connectionRejectors[i]] = pair),
-      ),
-    );
-  }
+  const onLine = (line: string) => {
+    if (process.env.DEBUG) {
+      process.stderr.write(`[cloudflared] ${line}\n`);
+    }
 
-  const parser = (data: Buffer) => {
-    const str = data.toString();
+    const errMatch = line.match(errorRegex);
+    if (errMatch) {
+      lastError = (errMatch[1] ?? errMatch[2]).trim();
+      return;
+    }
 
-    const urlMatch = str.match(urlRegex);
-    urlMatch && urlResolver(urlMatch[1]);
+    const urlMatch = line.match(urlRegex);
+    if (urlMatch) {
+      url.resolve(urlMatch[0]);
+      return;
+    }
 
-    const connMatch = str.match(connRegex);
-    const ipMatch = str.match(ipRegex);
-    const locationMatch = str.match(locationRegex);
-    const indexMatch = str.match(indexRegex);
-    if (connMatch && ipMatch && locationMatch && indexMatch) {
-      const [, id] = connMatch;
-      const [, ip] = ipMatch;
-      const [, location] = locationMatch;
-      const [, idx] = indexMatch;
-      connectionResolvers[+idx]?.({ id, ip, location });
+    const connMatch = line.match(connRegex);
+    const indexMatch = line.match(indexRegex);
+    if (connMatch && indexMatch && /registered tunnel connection/i.test(line)) {
+      connection.resolve({
+        id: connMatch[1],
+        ip: line.match(ipRegex)?.[1] ?? "",
+        location: line.match(locationRegex)?.[1] ?? "",
+      });
     }
   };
-  child.stdout.on("data", parser).on("error", urlRejector);
-  child.stderr.on("data", parser).on("error", urlRejector);
 
-  const stop = () => child.kill("SIGINT");
+  for (const stream of [child.stdout, child.stderr]) {
+    if (stream) {
+      createInterface({ input: stream, crlfDelay: Infinity }).on("line", onLine);
+    }
+  }
 
-  return { url, connections, child, stop };
+  const exitPromise = new Promise<void>((resolve) => {
+    const fail = (error: Error) => {
+      exited = true;
+      url.reject(error);
+      connection.reject(error);
+      resolve();
+    };
+    child.once("error", fail);
+    child.once("close", (code, signal) => {
+      fail(
+        new Error(
+          `cloudflared exited (${signal ?? `code ${code}`})${lastError ? `: ${lastError}` : ""}`,
+        ),
+      );
+    });
+  });
+
+  const stop = async () => {
+    if (exited) {
+      return;
+    }
+    child.kill("SIGINT");
+    // Force kill if cloudflared does not shut down gracefully in time
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    timer.unref();
+    await exitPromise;
+    clearTimeout(timer);
+  };
+
+  return { url: url.promise, connection: connection.promise, child, stop };
 }
