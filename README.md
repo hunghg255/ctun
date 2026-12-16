@@ -8,104 +8,69 @@
 
 Tunnel your local HTTP(s) server to the world!
 
+📖 **Documentation:** https://hunghg255.github.io/ctun/
 
 ## Usage (CLI)
 
-Globally run tunnel with `npx`:
-
 ```sh
-npx ctun@latest --url http://localhost:3000
+npx ctun@latest 3000                    # port
+npx ctun@latest http://localhost:5173   # or full URL
 ```
 
+The public URL (and a QR code) is shown as soon as the tunnel is reachable:
+
 ```
-◐ Starting cloudflared tunnel to http://localhost:3000
-ℹ Waiting for tunnel URL...
-✔ Tunnel ready at https://unjs-is-awesome.trycloudflare.com
-✔ QR Code:
-█▀▀▀▀▀▀▀██▀█████▀▀▀█▀▀█▀▀██▀▀▀▀▀▀▀█
-█ █▀▀▀█ █▄ ▀ ▄█▀█▀█▄▀█ ▀▀██ █▀▀▀█ █
-█ █   █ █▄▄▀▄▀▀▀▀█▄▀▀ ██▀▄█ █   █ █
-█ ▀▀▀▀▀ █ █ █▀▄ ▄ ▄ █▀▄ █▀█ ▀▀▀▀▀ █
-█▀▀▀▀▀█▀▀▀▀▀█ ▄▀▄▄▀██ ▄  ▀▀█▀█▀█▀██
-█▀▄██ █▀█▄ █▀▀██▀ ▄▄▄▄▀▀▄▀▀ ██▀▄ ▄█
-█ ▀██ ▀▀ █ ▄ ██▄█▄▀▄ ▄▄▀▀▀▀▄▀▀▀▄███
-██▀▀▀▀▄▀▀▄█ █▄  ▀  ▄▄▀█▀▄█ ▄█▀██ ▄█
-█▀▄▀▄█▀▀ ▄ ▀█ ▄▀▀█▀█▀▀▄  ▀██▄▀█▄▀██
-█▀█▀█▄▄▀ ▄▄█▀▀██▀▄██▄ █▀▄█▀ ██ █ ▄█
-███▀▀█▄▀▄▄██ ██▄█▄▀███▄ ▀  █▀▀█▄▀██
-█ ▄█▀  ▀ ████▄  ▀▀█▄▄▄▄▄▄█▄▄▀▀ █ ▄█
-█ █▀▄▄█▀▄▀▄▀█ ▄▀ ▄▀▄▀▄▄ ▄ ▀▀ ▀ ▄█▀█
-█▀▀▀▀▀▀▀█ █▀▀▀██▀▄▀▄▄  ▀  █▀█ █▄▀▄█
-█ █▀▀▀█ █▀▀▄ ██▄▀▀▀▄█▄▄▄▄ ▀▀▀ ▄▄█ █
-█ █   █ █ ▀▀█▄  ▀ ▄▄▄▄▀▀▄▄▄▀█▄  ▄▄█
-█ ▀▀▀▀▀ █ ███ ▄▀ █▀▄▄▀▄  ▀█▄ █ ▄▀██
-▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+◇  ctun v1.0.0 ───────────────────────────────────────╮
+│  Local:    http://localhost:3000                     │
+│  Network:  http://192.168.1.20:3000                  │
+│  Public:   https://some-random-words.trycloudflare.com│
+│  ...QR code...                                       │
+│  Press Ctrl+C to exit.                               │
+╰──────────────────────────────────────────────────────╯
 ```
 
-Use `npx ctun --help` for more usage info.
+Options: `--url`, `--port`, `--hostname`, `--protocol`, `--verify-tls`, `-y/--yes`
+(accept the Cloudflare license, for CI), `--no-qr`, `--timeout <ms>`.
+Run `npx ctun --help` for details.
 
 ## Usage (API)
 
-Install package:
-
 ```sh
-# npm
 npm install ctun
-
-# yarn
-yarn add ctun
-
-# pnpm
-pnpm install ctun
 ```
 
-Import:
-
 ```ts
-// ESM
 import { startTunnel } from "ctun";
 
-// CommonJS
-const { startTunnel } = require("ctun");
-```
-
-Start tunnel:
-
-```ts
 const tunnel = await startTunnel({ port: 3000 });
+if (tunnel) {
+  console.log(await tunnel.getURL());
+  await tunnel.waitForConnection(); // URL is reachable now
+  // ...
+  await tunnel.close();
+}
 ```
 
-## Options
+| Option                   | Default                          | Description                                   |
+| ------------------------ | -------------------------------- | --------------------------------------------- |
+| `url`                    | `{protocol}://{hostname}:{port}` | Local server URL                              |
+| `port`                   | `3000`                           | Used when `url` is not set                    |
+| `hostname`               | `localhost`                      | Used when `url` is not set                    |
+| `protocol`               | `http`                           | Used when `url` is not set                    |
+| `verifyTLS`              | `false`                          | Verify the local server TLS certificate       |
+| `acceptCloudflareNotice` | `false`                          | Skip the license prompt when installing       |
+| `timeout`                | `60000`                          | Max ms to wait for the URL / first connection |
 
-### `url`
+## Development
 
-- Default: `{protocol}://{hostname}:{port}`
-
-The local server URL to tunnel.
-
-### `port`
-
-- Default: `3000`
-
-The local server PORT (only effective if `url` is not provided).
-
-### `hostname`
-
-- Default: `localhost`
-
-The local server hostname (only effective if `url` is not provided).
-
-### `protocol`
-
-- Default: `http`
-
-The local server protocol (only effective if `url` is not provided).
-
-### `verifyTLS`
-
-- Default: `false`
-
-Verify local server TLS certificate.
+```sh
+npm install
+npm run build      # tsdown
+npm run lint       # oxlint + oxfmt --check
+npm run typecheck  # TypeScript 7
+npm test
+npm run docs:dev   # VitePress docs (deployed to GitHub Pages)
+```
 
 ## License
 

@@ -3,150 +3,129 @@
  *
  * Check main license for more information
  */
-import fs from "node:fs";
-import path from "node:path";
-import https from "node:https";
-import { execSync } from "node:child_process";
-import {
-  CLOUDFLARED_VERSION,
-  RELEASE_BASE,
-  cloudflaredBinPath,
-} from "./constants";
+import { execFileSync } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { chmod, mkdir, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream } from "node:stream/web";
+import { CLOUDFLARED_VERSION, RELEASE_BASE, cloudflaredBinPath } from "./constants";
 
-const LINUX_URL: Partial<Record<typeof process.arch, string>> = {
-  arm64: "cloudflared-linux-arm64",
-  arm: "cloudflared-linux-arm",
-  x64: "cloudflared-linux-amd64",
-  ia32: "cloudflared-linux-386",
+type ArchMap = Partial<Record<NodeJS.Architecture, string>>;
+
+const ASSETS: Partial<Record<NodeJS.Platform, ArchMap>> = {
+  linux: {
+    arm64: "cloudflared-linux-arm64",
+    arm: "cloudflared-linux-arm",
+    x64: "cloudflared-linux-amd64",
+    ia32: "cloudflared-linux-386",
+  },
+  darwin: {
+    arm64: "cloudflared-darwin-arm64.tgz",
+    x64: "cloudflared-darwin-amd64.tgz",
+  },
+  win32: {
+    // Windows on ARM runs the x64 build through emulation
+    arm64: "cloudflared-windows-amd64.exe",
+    x64: "cloudflared-windows-amd64.exe",
+    ia32: "cloudflared-windows-386.exe",
+  },
 };
 
-const MACOS_URL: Partial<Record<typeof process.arch, string>> = {
-  arm64: "cloudflared-darwin-amd64.tgz",
-  x64: "cloudflared-darwin-amd64.tgz",
-};
+export interface InstallProgress {
+  /** Bytes downloaded so far */
+  received: number;
+  /** Total bytes, `0` when unknown */
+  total: number;
+}
 
-const WINDOWS_URL: Partial<Record<typeof process.arch, string>> = {
-  x64: "cloudflared-windows-amd64.exe",
-  ia32: "cloudflared-windows-386.exe",
-};
+export interface InstallOptions {
+  /** Where to place the binary */
+  to?: string;
+  /** cloudflared release version, or `latest` */
+  version?: string;
+  /** Called while downloading */
+  onProgress?: (progress: InstallProgress) => void;
+}
 
-function resolveBase(version: string): string {
-  if (version === "latest") {
-    return `${RELEASE_BASE}latest/download/`;
+function resolveAsset(): string {
+  const asset = ASSETS[process.platform]?.[process.arch];
+  if (!asset) {
+    throw new Error(`Unsupported platform: ${process.platform}-${process.arch}`);
   }
-  return `${RELEASE_BASE}download/${version}/`;
+  return asset;
+}
+
+function resolveDownloadURL(version: string, asset: string): string {
+  return version === "latest"
+    ? `${RELEASE_BASE}latest/download/${asset}`
+    : `${RELEASE_BASE}download/${version}/${asset}`;
+}
+
+async function download(
+  url: string,
+  to: string,
+  onProgress?: InstallOptions["onProgress"],
+): Promise<void> {
+  const res = await fetch(url, { redirect: "follow" });
+  if (!res.ok || !res.body) {
+    throw new Error(`Failed to download ${url}: ${res.status} ${res.statusText}`);
+  }
+
+  const total = Number(res.headers.get("content-length")) || 0;
+  let received = 0;
+  const body = Readable.fromWeb(res.body as ReadableStream);
+  if (onProgress) {
+    body.on("data", (chunk: Buffer) => {
+      received += chunk.length;
+      onProgress({ received, total });
+    });
+  }
+
+  await pipeline(body, createWriteStream(to));
 }
 
 /**
- * Install cloudflared to the given path.
- * @param to The path to the binary to install.
- * @param version The version of cloudflared to install.
- * @returns The path to the binary that was installed.
+ * Install cloudflared.
+ *
+ * The binary is downloaded to a temporary file first and atomically renamed
+ * into place, so an interrupted download never leaves a broken binary behind.
+ *
+ * @returns The path to the installed binary.
  */
-export function installCloudflared(
-  to: string = cloudflaredBinPath,
-  version = CLOUDFLARED_VERSION,
-): Promise<string> {
-  switch (process.platform) {
-    case "linux": {
-      return installLinux(to, version);
-    }
-    case "darwin": {
-      return installMacos(to, version);
-    }
-    case "win32": {
-      return installWindows(to, version);
-    }
-    default: {
-      throw new Error("Unsupported platform: " + process.platform);
-    }
-  }
-}
+export async function installCloudflared(options: InstallOptions = {}): Promise<string> {
+  const { to = cloudflaredBinPath, version = CLOUDFLARED_VERSION, onProgress } = options;
+  const asset = resolveAsset();
+  const dir = dirname(to);
+  const tmp = `${to}.${process.pid}.download`;
 
-export async function installLinux(
-  to: string,
-  version = CLOUDFLARED_VERSION,
-): Promise<string> {
-  const file = LINUX_URL[process.arch];
+  await mkdir(dir, { recursive: true });
 
-  if (file === undefined) {
-    throw new Error("Unsupported architecture: " + process.arch);
-  }
+  try {
+    await download(resolveDownloadURL(version, asset), tmp, onProgress);
 
-  await download(resolveBase(version) + file, to);
-  fs.chmodSync(to, "755");
-  return to;
-}
-
-export async function installMacos(
-  to: string,
-  version = CLOUDFLARED_VERSION,
-): Promise<string> {
-  const file = MACOS_URL[process.arch];
-
-  if (file === undefined) {
-    throw new Error("Unsupported architecture: " + process.arch);
-  }
-
-  await download(resolveBase(version) + file, `${to}.tgz`);
-  process.env.DEBUG && console.log(`Extracting to ${to}`);
-  execSync(`tar -xzf ${path.basename(`${to}.tgz`)}`, { cwd: path.dirname(to) });
-  fs.unlinkSync(`${to}.tgz`);
-  fs.renameSync(`${path.dirname(to)}/cloudflared`, to);
-  return to;
-}
-export async function installWindows(
-  to: string,
-  version = CLOUDFLARED_VERSION,
-): Promise<string> {
-  const file = WINDOWS_URL[process.arch];
-
-  if (file === undefined) {
-    throw new Error("Unsupported architecture: " + process.arch);
-  }
-
-  await download(resolveBase(version) + file, to);
-  return to;
-}
-
-function download(url: string, to: string, redirect = 0): Promise<string> {
-  if (redirect === 0) {
-    process.env.DEBUG && console.log(`Downloading ${url} to ${to}`);
-  } else {
-    process.env.DEBUG && console.log(`Redirecting to ${url}`);
-  }
-
-  return new Promise<string>((resolve, reject) => {
-    if (!fs.existsSync(path.dirname(to))) {
-      fs.mkdirSync(path.dirname(to), { recursive: true });
-    }
-
-    let done = true;
-    const file = fs.createWriteStream(to);
-    const request = https.get(url, (res) => {
-      if (res.statusCode === 302 && res.headers.location !== undefined) {
-        const redirection = res.headers.location;
-        done = false;
-        file.close(() => resolve(download(redirection, to, redirect + 1)));
-        return;
+    if (asset.endsWith(".tgz")) {
+      const extractDir = `${tmp}.d`;
+      await mkdir(extractDir, { recursive: true });
+      try {
+        execFileSync("tar", ["-xzf", tmp, "-C", extractDir]);
+        await rename(join(extractDir, "cloudflared"), to);
+      } finally {
+        await rm(extractDir, { recursive: true, force: true });
+        await rm(tmp, { force: true });
       }
-      res.pipe(file);
-    });
+    } else {
+      await rename(tmp, to);
+    }
 
-    file.on("finish", () => {
-      if (done) {
-        file.close(() => resolve(to));
-      }
-    });
+    if (process.platform !== "win32") {
+      await chmod(to, 0o755);
+    }
+  } catch (error) {
+    await rm(tmp, { force: true });
+    throw error;
+  }
 
-    request.on("error", (err) => {
-      fs.unlink(to, () => reject(err));
-    });
-
-    file.on("error", (err) => {
-      fs.unlink(to, () => reject(err));
-    });
-
-    request.end();
-  });
+  return to;
 }
