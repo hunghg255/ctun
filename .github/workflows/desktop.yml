@@ -26,13 +26,25 @@ jobs:
           version: 0.17.0
       - name: GTK (Linux apps load it at run time)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && (sudo apt-get install -y libgtk-3-0t64 || sudo apt-get install -y libgtk-3-0)
+        # A third-party list on the runner (packages.microsoft.com) can fail to
+        # update; Ubuntu's own lists, which have GTK, update all the same.
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y libgtk-3-0t64 || sudo apt-get install -y libgtk-3-0
       - run: zig fmt --check src build.zig build.zig.zon
       - run: zig build test --summary all
       - run: zig build -Doptimize=ReleaseSmall -Dstrip=true
       - name: End to end, against a fake cloudflared
         if: runner.os != 'Windows'
         run: ./test/e2e.sh
+        env:
+          E2E_OUT: ${{ runner.temp }}/e2e
+      - name: What the window showed, when the end-to-end test failed
+        if: failure() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ runner.os }}
+          path: ${{ runner.temp }}/e2e
       - uses: actions/upload-artifact@v4
         with:
           name: ctun-desktop-${{ runner.os }}

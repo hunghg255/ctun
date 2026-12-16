@@ -1,11 +1,12 @@
 //! The window's view and its state, without a window or cloudflared: input
-//! is simulated in a `ui.Tester`, and the session's events are applied by
+//! is simulated in a `ui.Tester`, and the sessions' events are applied by
 //! hand. `test/e2e.sh` runs the app itself against a fake cloudflared.
 const std = @import("std");
 const myzig = @import("myzig");
 const ui = myzig.ui;
 const main = @import("main.zig");
 const State = main.State;
+const Tunnel = main.Tunnel;
 const t = std.testing;
 
 var empty_env: std.process.Environ.Map = undefined;
@@ -26,146 +27,181 @@ fn freeState(s: *State) void {
     empty_env.deinit();
 }
 
+/// A tunnel in the list as `start` makes one, without its cloudflared.
+fn addTunnel(s: *State, url: []const u8) !*Tunnel {
+    const tun = try t.allocator.create(Tunnel);
+    tun.* = .{ .state = s, .id = s.next_id };
+    s.next_id += 1;
+    try s.tunnels.append(t.allocator, tun);
+    try tun.local_url.appendSlice(t.allocator, url);
+    return tun;
+}
+
+fn tester(s: *State, tst: *ui.Tester) !void {
+    try tst.init(t.allocator, .init(s, State.view), .{ .width = 460, .height = 900 });
+}
+
 test "starting without cloudflared asks to accept Cloudflare's terms" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
-    defer tester.deinit();
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
 
-    try t.expect(tester.hasText("Idle"));
-    try tester.clickText("Start");
-    try t.expectEqual(main.Phase.consent, s.phase);
-    try t.expectEqualStrings("http://localhost:3000", s.local_url.items);
-    try t.expect(tester.hasText("Accept and install"));
+    try t.expect(tst.hasText("Idle"));
+    try tst.clickText("Start");
+    try t.expect(s.consent);
+    try t.expectEqualStrings("http://localhost:3000", s.pending.items);
+    try t.expect(tst.hasText("Accept and install"));
+    try t.expect(tst.hasText("Choose cloudflared…"));
+    try t.expect(tst.hasText("Download page"));
 
-    try tester.clickText("Cancel");
-    try t.expectEqual(main.Phase.idle, s.phase);
-    try t.expect(!tester.hasText("Accept and install"));
+    try tst.clickText("Cancel");
+    try t.expect(!s.consent);
+    try t.expect(!tst.hasText("Accept and install"));
+    try t.expectEqual(@as(usize, 0), s.tunnels.items.len);
 }
 
-test "a bad target is explained" {
+test "a bad target is explained under the field" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
-    defer tester.deinit();
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
 
     s.target.set("99999");
-    try tester.clickText("Start");
-    try t.expectEqual(main.Phase.failed, s.phase);
-    try t.expect(tester.hasText("Error"));
-    try t.expect(tester.containsText("between 1 and 65535"));
+    try tst.clickText("Start");
+    try t.expectEqual(@as(usize, 0), s.tunnels.items.len);
+    try t.expect(tst.containsText("between 1 and 65535"));
 }
 
-test "a tunnel's events: URL, QR code, connection, then stopped" {
+test "online only once connected and the URL resolves" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
-    defer tester.deinit();
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
 
-    s.setLocalForTest("http://localhost:5173");
-    s.phase = .starting;
-    s.apply(.started);
-    s.apply(.{ .log = "INF Requesting new quick Tunnel on trycloudflare.com..." });
-    s.apply(.{ .url = "https://ripe-otter-fancy-lamp.trycloudflare.com" });
-    try t.expectEqual(main.Phase.connecting, s.phase);
-    try t.expect(s.code != null);
-    try t.expectEqual(@as(u8, 33), s.code.?.size);
+    const tun = try addTunnel(&s, "http://localhost:5173");
+    tun.apply(.started);
+    tun.apply(.{ .log = "INF Requesting new quick Tunnel on trycloudflare.com..." });
+    tun.apply(.{ .url = "https://ripe-otter-fancy-lamp.trycloudflare.com" });
+    try t.expectEqual(main.Phase.connecting, tun.phase);
+    try t.expectEqual(@as(u8, 33), tun.code.?.size);
+    try t.expect(tun.show_qr); // the only tunnel shows its QR code
 
-    s.apply(.{ .connected = .{ .id = "8f1c", .ip = "198.41.200.13", .location = "sin01" } });
-    try t.expectEqual(main.Phase.online, s.phase);
-    tester.frame();
-    try t.expect(tester.hasText("Online"));
-    try t.expect(tester.containsText("ripe-otter-fancy"));
-    try t.expect(tester.hasText("Connected · sin01 · 198.41.200.13"));
-    try t.expect(tester.hasText("Stop"));
-    try t.expect(tester.containsText("Forwarding to http://localhost:5173"));
+    tun.apply(.{ .connected = .{ .id = "8f1c", .ip = "198.41.200.13", .location = "sin01" } });
+    tst.frame();
+    // Connected, but a browser would not find the hostname yet.
+    try t.expectEqual(main.Phase.connecting, tun.phase);
+    try t.expect(tst.hasText("Waiting for the URL's DNS…"));
+    try t.expect(!tun.ready());
 
-    try tester.clickText("Show logs");
-    try t.expect(tester.containsText("Requesting new quick Tunnel"));
+    tun.apply(.{ .dns = .{ .ok = true } });
+    tst.frame();
+    try t.expectEqual(main.Phase.online, tun.phase);
+    try t.expect(tst.hasText("1 online"));
+    try t.expect(tst.hasText("Connected · sin01 · 198.41.200.13"));
+    try t.expect(tst.containsText("ripe-otter-fancy"));
+    try t.expect(tst.hasText("http://localhost:5173"));
 
-    s.phase = .stopping;
-    s.apply(.{ .finished = .{ .stopped = true } });
-    tester.frame();
-    try t.expectEqual(main.Phase.idle, s.phase);
-    try t.expectEqual(@as(usize, 0), s.public_url.items.len);
-    try t.expect(tester.hasText("Start"));
+    try tst.clickText("Show logs");
+    try t.expect(tst.containsText("Requesting new quick Tunnel"));
+
+    tun.phase = .stopping;
+    tun.apply(.{ .finished = .{ .stopped = true } });
+    tst.frame();
+    try t.expectEqual(main.Phase.stopped, tun.phase);
+    try t.expect(tst.hasText("Stopped"));
+    try t.expect(tst.hasText("Restart"));
+    try t.expect(tst.hasText("Idle"));
 }
 
-test "cloudflared exiting by itself shows its last error" {
+test "DNS that cannot be checked still goes online, with a hint" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
-    defer tester.deinit();
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
 
-    s.phase = .starting;
-    s.apply(.{ .finished = .{ .code = 1, .message = "Failed to create new quick Tunnel error=\"429 Too Many Requests\"" } });
-    tester.frame();
-    try t.expectEqual(main.Phase.failed, s.phase);
-    try t.expect(tester.hasText("The tunnel stopped"));
-    try t.expect(tester.containsText("429 Too Many Requests"));
+    const tun = try addTunnel(&s, "http://localhost:3000");
+    tun.apply(.{ .url = "https://ripe-otter-fancy-lamp.trycloudflare.com" });
+    tun.apply(.{ .dns = .{ .ok = false } });
+    tun.apply(.{ .connected = .{ .id = "x" } });
+    tst.frame();
+    try t.expectEqual(main.Phase.online, tun.phase);
+    try t.expect(tst.containsText("Could not confirm the URL's DNS"));
 }
 
-test "downloading cloudflared shows its progress" {
+test "several tunnels at once, each with its own state" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
-    defer tester.deinit();
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
 
-    s.apply(.installing);
-    s.apply(.{ .progress = .{ .done = 25, .total = 100 } });
-    tester.frame();
-    try t.expectEqual(main.Phase.installing, s.phase);
-    try t.expect(tester.hasText("Installing"));
-    try t.expect(tester.hasText("25%"));
-}
-
-test "the log keeps the last lines" {
-    var s = newState();
-    defer freeState(&s);
-    for (0..400) |i| {
-        var buf: [32]u8 = undefined;
-        s.apply(.{ .log = std.fmt.bufPrint(&buf, "line {d}", .{i}) catch unreachable });
+    const a = try addTunnel(&s, "http://localhost:3000");
+    const b = try addTunnel(&s, "http://localhost:5173");
+    a.apply(.{ .url = "https://one-two-three.trycloudflare.com" });
+    b.apply(.{ .url = "https://four-five-six.trycloudflare.com" });
+    // The second one keeps the list short: no QR code until asked.
+    try t.expect(!b.show_qr);
+    for ([_]*Tunnel{ a, b }) |tun| {
+        tun.apply(.{ .connected = .{ .id = "x", .location = "hkg09" } });
+        tun.apply(.{ .dns = .{ .ok = true } });
     }
-    try t.expectEqual(@as(usize, 300), s.logs.items.len);
-    try t.expectEqualStrings("line 100", s.logs.items[0]);
-    try t.expectEqualStrings("line 399", s.logs.items[299]);
+    b.apply(.{ .finished = .{ .code = 1, .message = "ERR something broke" } });
+    tst.frame();
+
+    try t.expectEqual(main.Phase.online, a.phase);
+    try t.expectEqual(main.Phase.failed, b.phase);
+    try t.expect(tst.hasText("1 online"));
+    try t.expect(tst.containsText("one-two-three"));
+    try t.expect(tst.hasText("http://localhost:5173"));
+    try t.expect(tst.containsText("ERR something broke"));
+
+    // The failed one goes from the list; the running one stays.
+    try tst.clickText("Remove");
+    try t.expectEqual(@as(usize, 1), s.tunnels.items.len);
+    try t.expect(s.tunnels.items[0] == a);
+    try t.expect(!tst.hasText("Remove"));
 }
 
-test "the consent card offers a cloudflared downloaded by hand" {
+test "the same server is not tunnelled twice" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 800 });
-    defer tester.deinit();
-
-    try tester.clickText("Start");
-    try t.expect(tester.hasText("Choose cloudflared…"));
-    try t.expect(tester.hasText("Download page"));
+    const tun = try addTunnel(&s, "http://localhost:3000");
+    tun.phase = .online;
+    s.target.set("3000");
+    s.start();
+    try t.expectEqual(@as(usize, 1), s.tunnels.items.len);
+    try t.expect(std.mem.indexOf(u8, s.form_error.items, "already running") != null);
 }
 
 test "a failed download offers to choose cloudflared" {
     var s = newState();
     defer freeState(&s);
-    var tester: ui.Tester = undefined;
-    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
-    defer tester.deinit();
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
 
-    s.apply(.installing);
-    s.apply(.{ .finished = .{ .message = "Network error while downloading cloudflared", .install_failed = true } });
-    tester.frame();
-    try t.expectEqual(main.Phase.failed, s.phase);
-    try t.expect(tester.containsText("Network error"));
-    try t.expect(tester.hasText("Choose cloudflared…"));
+    const tun = try addTunnel(&s, "http://localhost:3000");
+    tun.apply(.installing);
+    tun.apply(.{ .progress = .{ .done = 25, .total = 100 } });
+    tst.frame();
+    try t.expect(tst.hasText("Installing"));
+    try t.expect(tst.hasText("25%"));
+
+    tun.apply(.{ .finished = .{ .message = "Network error while downloading cloudflared", .install_failed = true } });
+    tst.frame();
+    try t.expectEqual(main.Phase.failed, tun.phase);
+    try t.expect(tst.hasText("Could not install cloudflared"));
+    try t.expect(tst.hasText("Choose cloudflared…"));
 
     // A failure of cloudflared itself does not.
-    s.apply(.{ .finished = .{ .code = 1, .message = "ERR something" } });
-    tester.frame();
-    try t.expect(!tester.hasText("Choose cloudflared…"));
+    tun.apply(.{ .finished = .{ .code = 1, .message = "ERR something" } });
+    tst.frame();
+    try t.expect(!tst.hasText("Choose cloudflared…"));
 }
 
 test "choosing a file that is not cloudflared is refused" {
@@ -183,9 +219,20 @@ test "choosing a file that is not cloudflared is refused" {
     defer t.allocator.free(bin);
     s.bin_path = bin;
 
-    s.useFile(file);
-    try t.expectEqual(main.Phase.failed, s.phase);
-    try t.expect(s.install_failed);
-    try t.expectEqualStrings("That file is not cloudflared", s.message.items);
-    try t.expect(s.session == null);
+    s.useFile(file, null);
+    try t.expectEqualStrings("That file is not cloudflared", s.form_error.items);
+    try t.expectEqual(@as(usize, 0), s.tunnels.items.len);
+}
+
+test "the log keeps the last lines" {
+    var s = newState();
+    defer freeState(&s);
+    const tun = try addTunnel(&s, "http://localhost:3000");
+    for (0..400) |i| {
+        var buf: [32]u8 = undefined;
+        tun.apply(.{ .log = std.fmt.bufPrint(&buf, "line {d}", .{i}) catch unreachable });
+    }
+    try t.expectEqual(@as(usize, 300), tun.logs.items.len);
+    try t.expectEqualStrings("line 100", tun.logs.items[0]);
+    try t.expectEqualStrings("line 399", tun.logs.items[299]);
 }

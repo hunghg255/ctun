@@ -1,7 +1,7 @@
 # ctun desktop
 
 ctun as a desktop app for macOS, Windows and Linux: type a port, press
-**Start**, share the public URL. Written in Zig with
+**Start**, share the public URL; several tunnels run at once. Written in Zig with
 [myzig](https://github.com/hunghg255/myzig), which draws the window on the
 GPU. No webview, no Node.js; a release build is about 1 MB.
 

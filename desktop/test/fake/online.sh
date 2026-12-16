@@ -8,7 +8,7 @@ log "INF Requesting new quick Tunnel on trycloudflare.com..."
 sleep 0.3
 log "INF +--------------------------------------------------------------------------------------------+"
 log "INF |  Your quick Tunnel has been created! Visit it at (it may take some time to be reachable):  |"
-log "INF |  https://ripe-otter-fancy-lamp.trycloudflare.com                                           |"
+log "INF |  https://${FAKE_TUNNEL_WORDS:-ripe-otter-$$-lamp}.trycloudflare.com                            |"
 log "INF +--------------------------------------------------------------------------------------------+"
 sleep 0.5
 log "INF Registered tunnel connection connIndex=0 connection=8f1c2d3e-aaaa-bbbb-cccc-0123456789ab event=0 ip=198.41.200.13 location=sin01 protocol=quic"

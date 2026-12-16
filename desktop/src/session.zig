@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 const mainthread = @import("mainthread");
 const cloudflared = @import("cloudflared.zig");
 const logline = @import("logline.zig");
+const dns = @import("dns.zig");
 const Io = std.Io;
 
 const windows = builtin.os.tag == .windows;
@@ -22,6 +23,9 @@ pub const Event = union(enum) {
     log: []const u8,
     url: []const u8,
     connected: logline.Connection,
+    /// The URL's hostname resolves: browsers can open it now. `ok` false:
+    /// the resolver could not be asked, so this is a guess.
+    dns: struct { ok: bool },
     /// The last event. `message` says why, when it failed or exited by itself.
     finished: struct {
         code: ?u8 = null,
@@ -69,6 +73,12 @@ pub const Session = struct {
     last_percent: i32 = -1,
     /// Downloading cloudflared, for `finished.install_failed`.
     installing: bool = false,
+    /// Asks whether the URL's hostname resolves, once there is a URL.
+    dns_thread: ?std.Thread = null,
+    host_buf: [256]u8 = undefined,
+    host_len: usize = 0,
+    /// cloudflared's log ended: the DNS thread stops asking.
+    ended: std.atomic.Value(bool) = .init(false),
 
     pub fn create(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.Map, opts: Options, listener: Listener) !*Session {
         const s = try gpa.create(Session);
@@ -125,6 +135,8 @@ pub const Session = struct {
         var last_error: [512]u8 = undefined;
         var last_error_len: usize = 0;
         const result = s.work(&last_error, &last_error_len);
+        s.ended.store(true, .release);
+        if (s.dns_thread) |t| t.join();
         const stopped = s.cancelled.load(.acquire);
         switch (result) {
             .exited => |code| {
@@ -186,6 +198,13 @@ pub const Session = struct {
                 .url => |u| if (!have_url) {
                     have_url = true;
                     s.post(.{ .url = u });
+                    const host = dns.hostOf(u);
+                    if (host.len <= s.host_buf.len) {
+                        @memcpy(s.host_buf[0..host.len], host);
+                        s.host_len = host.len;
+                        s.dns_thread = std.Thread.spawn(.{}, waitForDns, .{s}) catch null;
+                    }
+                    if (s.dns_thread == null) s.post(.{ .dns = .{ .ok = false } });
                 },
                 .connected => |c| if (!have_conn) {
                     have_conn = true;
@@ -208,6 +227,28 @@ pub const Session = struct {
             .exited => |c| c,
             else => null,
         } };
+    }
+
+    /// Asks the resolver every second or two until the hostname resolves.
+    /// A resolver that cannot be asked for 20 seconds is given up on.
+    fn waitForDns(s: *Session) void {
+        const host = s.host_buf[0..s.host_len];
+        var failures: u32 = 0;
+        var attempt: u32 = 0;
+        while (!s.ended.load(.acquire) and !s.cancelled.load(.acquire)) : (attempt += 1) {
+            if (dns.resolves(s.gpa, s.io, s.env, host)) |ok| {
+                if (ok) return s.post(.{ .dns = .{ .ok = true } });
+            } else |_| {
+                failures += 1;
+                if (failures >= 10) return s.post(.{ .dns = .{ .ok = false } });
+            }
+            // 1 s, then 2 s apart; checking `ended` meanwhile.
+            const wait_ms: u32 = if (attempt < 5) 1000 else 2000;
+            var waited: u32 = 0;
+            while (waited < wait_ms and !s.ended.load(.acquire) and !s.cancelled.load(.acquire)) : (waited += 100) {
+                s.io.sleep(.fromMilliseconds(100), .awake) catch {};
+            }
+        }
     }
 
     fn onProgress(ctx: *anyopaque, done: u64, total: ?u64) void {

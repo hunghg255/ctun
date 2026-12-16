@@ -33,6 +33,9 @@ anyway**.
 - **Local server:** a port (`3000`), a host and port (`localhost:5173`) or
   a URL (`https://127.0.0.1:8443`), with the same rules as the CLI. Press
   Enter or **Start**.
+- **Several tunnels at once:** each **Start** adds a tunnel to the list,
+  with its own cloudflared, URL, QR code, logs and **Stop**. A stopped one
+  can be restarted or removed; the header counts those online.
 - **cloudflared:** the app uses, in this order:
   1. the cloudflared ctun downloaded before, in the cache folder it shares
      with the CLI, so a binary one of them downloaded serves the other;
@@ -46,19 +49,31 @@ anyway**.
   `--version` as cloudflared, copies it to its cache folder and starts. Both
   show next to the download, and again when a download fails.
 - **The public URL** shows up as soon as cloudflared prints it, with
-  **Copy**, **Open in browser** and a QR code for phones. The status turns
-  to **Online** once the first edge connection is registered, with its
-  location.
+  **Copy** and a QR code for phones. The tunnel turns **Online**, and
+  **Open in browser** works, once the first edge connection is registered
+  _and_ the URL's hostname resolves. The app asks Cloudflare's resolver over
+  HTTPS (1.1.1.1), which leaves the system's DNS cache alone: a browser
+  opened a few seconds too early gets "not found" (`ERR_NAME_NOT_RESOLVED`),
+  and Windows then remembers that for up to 15 minutes.
 - **Errors** show cloudflared's last error, such as `429 Too Many Requests`;
   **Show logs** shows everything it printed.
 - **Tray:** an icon in the menu bar (macOS), the notification area
-  (Windows) or the panel (Linux) copies the URL, opens it, stops the tunnel
-  and quits.
+  (Windows) or the panel (Linux) copies or opens the latest URL, stops every
+  tunnel and quits.
 - cloudflared never outlives the app: **Stop** asks it to close its
   connections, and quitting stops it.
 
-`ctun 3000` on the command line opens the app and starts the tunnel at
-once.
+`ctun 3000 5173` on the command line opens the app and starts a tunnel to
+each.
+
+### "This site can't be reached" (`ERR_NAME_NOT_RESOLVED`)
+
+The URL was opened before its hostname resolved, and the system kept the
+failure. Wait for **Online**, then clear the cache and reload:
+
+- Windows: `ipconfig /flushdns`
+- macOS: `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`
+- Or open the URL on another device (the QR code), or in a private window.
 
 ## Build it
 
@@ -92,11 +107,12 @@ the tag. These tags do not start with
 
 ## Settings
 
-| Variable                    |                                                                                                |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `CTUN_CACHE_DIR`            | where cloudflared is kept, as for the CLI                                                      |
-| `CTUN_CLOUDFLARED_BASE_URL` | download cloudflared from a mirror laid out like GitHub's releases (`<base><version>/<asset>`) |
-| `HTTPS_PROXY`               | the download goes through this proxy                                                           |
+| Variable                    |                                                                                                      |
+| --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `CTUN_CACHE_DIR`            | where cloudflared is kept, as for the CLI                                                            |
+| `CTUN_CLOUDFLARED_BASE_URL` | download cloudflared from a mirror laid out like GitHub's releases (`<base><version>/<asset>`)       |
+| `CTUN_DOH_URL`              | the DNS-over-HTTPS JSON resolver that checks a URL resolves (`https://cloudflare-dns.com/dns-query`) |
+| `HTTPS_PROXY`               | the download and the DNS check go through this proxy                                                 |
 
 ## Not yet
 
