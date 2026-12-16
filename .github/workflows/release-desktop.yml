@@ -66,7 +66,11 @@ jobs:
 
       - name: NSIS, for the Windows installer
         if: matrix.platform == 'windows'
-        run: sudo apt-get update && sudo apt-get install -y nsis
+        # A third-party list on the runner (packages.microsoft.com) can fail to
+        # update; Ubuntu's own lists, which have NSIS, update all the same.
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y nsis
 
       # Spotlight indexes the disk image while it is mounted, and hdiutil
       # then cannot detach it ("Resource busy"); keep it out, and try again.
