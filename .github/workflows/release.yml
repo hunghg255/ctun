@@ -26,12 +26,16 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm vitest run
       - run: pnpm build
+      - run: node bin/ctun.mjs --help
       - name: Check tag matches package version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           VERSION=$(node -p "require('./package.json').version")
           [ "v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != v$VERSION"; exit 1; }
       - run: npm publish --provenance --access public
+        env:
+          # Falls back to this token when npm Trusted Publishing isn't configured.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: GitHub release (skipped if created from the GitHub UI)
         if: startsWith(github.ref, 'refs/tags/')
         run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag

@@ -7,6 +7,7 @@ types
 .eslintcache
 *.log*
 *.conf*
+!*.config.ts
 *.env*
 docs/.vitepress/cache
 docs/.vitepress/dist
