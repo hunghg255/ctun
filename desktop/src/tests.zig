@@ -135,3 +135,57 @@ test "the log keeps the last lines" {
     try t.expectEqualStrings("line 100", s.logs.items[0]);
     try t.expectEqualStrings("line 399", s.logs.items[299]);
 }
+
+test "the consent card offers a cloudflared downloaded by hand" {
+    var s = newState();
+    defer freeState(&s);
+    var tester: ui.Tester = undefined;
+    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 800 });
+    defer tester.deinit();
+
+    try tester.clickText("Start");
+    try t.expect(tester.hasText("Choose cloudflared…"));
+    try t.expect(tester.hasText("Download page"));
+}
+
+test "a failed download offers to choose cloudflared" {
+    var s = newState();
+    defer freeState(&s);
+    var tester: ui.Tester = undefined;
+    try tester.init(t.allocator, .init(&s, State.view), .{ .width = 440, .height = 640 });
+    defer tester.deinit();
+
+    s.apply(.installing);
+    s.apply(.{ .finished = .{ .message = "Network error while downloading cloudflared", .install_failed = true } });
+    tester.frame();
+    try t.expectEqual(main.Phase.failed, s.phase);
+    try t.expect(tester.containsText("Network error"));
+    try t.expect(tester.hasText("Choose cloudflared…"));
+
+    // A failure of cloudflared itself does not.
+    s.apply(.{ .finished = .{ .code = 1, .message = "ERR something" } });
+    tester.frame();
+    try t.expect(!tester.hasText("Choose cloudflared…"));
+}
+
+test "choosing a file that is not cloudflared is refused" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var s = newState();
+    defer freeState(&s);
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "notes.txt", .data = "hello" });
+    const dir = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(dir);
+    const file = try std.fs.path.join(t.allocator, &.{ dir, "notes.txt" });
+    defer t.allocator.free(file);
+    const bin = try std.fs.path.join(t.allocator, &.{ dir, "cache", "cloudflared" });
+    defer t.allocator.free(bin);
+    s.bin_path = bin;
+
+    s.useFile(file);
+    try t.expectEqual(main.Phase.failed, s.phase);
+    try t.expect(s.install_failed);
+    try t.expectEqualStrings("That file is not cloudflared", s.message.items);
+    try t.expect(s.session == null);
+}

@@ -1,5 +1,6 @@
 #!/bin/sh
 # A stand-in for cloudflared: logs as it does, to stderr, and waits.
+[ "${1:-}" = "--version" ] && { echo "cloudflared version 2026.12.0 (fake)"; exit 0; }
 trap 'echo "$(date -u +%FT%TZ) INF Initiating graceful shutdown due to signal interrupt ..." >&2; exit 0' INT TERM
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 log "INF Thank you for trying Cloudflare Tunnel. args: $*"

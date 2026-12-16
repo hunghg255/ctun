@@ -66,6 +66,11 @@ pub const State = struct {
     message: std.ArrayList(u8) = .empty,
     /// The download, 0 to 1; negative while its size is unknown.
     progress: f32 = -1,
+    /// The cloudflared this run uses: `bin_path`, or one on the PATH.
+    bin_in_use: std.ArrayList(u8) = .empty,
+    bin_from_path: bool = false,
+    /// The last failure was the download: offer to pick cloudflared by hand.
+    install_failed: bool = false,
 
     code: ?*qr.Qr = null,
     logs: std.ArrayList([]u8) = .empty,
@@ -78,6 +83,7 @@ pub const State = struct {
         s.location.deinit(s.gpa);
         s.edge_ip.deinit(s.gpa);
         s.message.deinit(s.gpa);
+        s.bin_in_use.deinit(s.gpa);
         for (s.logs.items) |l| s.gpa.free(l);
         s.logs.deinit(s.gpa);
         if (s.code) |c| s.gpa.destroy(c);
@@ -101,27 +107,77 @@ pub const State = struct {
     /// Start, from the button or Enter in the field.
     pub fn start(s: *State) void {
         if (s.phase.running()) return;
-        const url = target.resolve(s.gpa, s.target.text()) catch |err| {
-            s.fail(switch (err) {
-                error.InvalidPort => "Enter a port between 1 and 65535.",
-                else => "Enter a port, host:port or URL of your local server.",
-            });
-            return;
-        };
-        defer s.gpa.free(url);
-        s.setText(&s.local_url, url);
-        s.message.clearRetainingCapacity();
-        if (!cloudflared.exists(s.io, s.bin_path)) {
+        if (!s.resolveTarget()) return;
+        // ctun's own download first, then one installed on the PATH.
+        if (cloudflared.exists(s.io, s.bin_path)) {
+            s.useBin(s.bin_path, false);
+        } else if (cloudflared.findInPath(s.gpa, s.io, s.env) catch null) |found| {
+            defer s.gpa.free(found);
+            s.useBin(found, true);
+        } else {
             s.phase = .consent;
             return;
         }
         s.launch();
     }
 
+    /// The target field to `local_url`; false (and why) when it is not valid.
+    fn resolveTarget(s: *State) bool {
+        const url = target.resolve(s.gpa, s.target.text()) catch |err| {
+            s.install_failed = false;
+            s.fail(switch (err) {
+                error.InvalidPort => "Enter a port between 1 and 65535.",
+                else => "Enter a port, host:port or URL of your local server.",
+            });
+            return false;
+        };
+        defer s.gpa.free(url);
+        s.setText(&s.local_url, url);
+        s.message.clearRetainingCapacity();
+        return true;
+    }
+
+    fn useBin(s: *State, path: []const u8, from_path: bool) void {
+        s.setText(&s.bin_in_use, path);
+        s.bin_from_path = from_path;
+    }
+
     /// Accepting Cloudflare's terms: download cloudflared and start.
     pub fn accept(s: *State) void {
         if (s.phase != .consent) return;
+        s.useBin(s.bin_path, false);
         s.launch();
+    }
+
+    /// Picks a cloudflared downloaded by hand, from the system's open panel.
+    pub fn chooseFile(s: *State) void {
+        if (s.phase.running()) return;
+        const paths = (myzig.dialog.open(s.gpa, .{
+            .title = "Choose cloudflared",
+            .message = "The cloudflared binary, or the .tgz from its release page",
+            .button = "Use",
+        }) catch return s.fail("Could not open the file panel.")) orelse return;
+        defer myzig.dialog.freePaths(s.gpa, paths);
+        if (paths.len == 0) return;
+        s.useFile(paths[0]);
+    }
+
+    /// Installs the cloudflared at `path` where ctun keeps it, and starts.
+    pub fn useFile(s: *State, path: []const u8) void {
+        cloudflared.installFrom(s.gpa, s.io, path, s.bin_path) catch |err| {
+            s.install_failed = true;
+            s.fail(session_mod.describe(err));
+            return;
+        };
+        s.install_failed = false;
+        _ = s.toasts.success("cloudflared is ready");
+        if (!s.resolveTarget()) return;
+        s.useBin(s.bin_path, false);
+        s.launch();
+    }
+
+    pub fn openDownloadPage(_: *State) void {
+        _ = myzig.shell.openUrl(cloudflared.release_page);
     }
 
     pub fn decline(s: *State) void {
@@ -140,7 +196,7 @@ pub const State = struct {
 
         const session = Session.create(s.gpa, s.io, s.env, .{
             .local_url = s.local_url.items,
-            .bin_path = s.bin_path,
+            .bin_path = s.bin_in_use.items,
         }, .{ .ctx = s, .func = onEvent }) catch return s.fail("Out of memory.");
         session.start() catch {
             session.deinit();
@@ -221,6 +277,7 @@ pub const State = struct {
             },
             .finished => |f| {
                 s.public_url.clearRetainingCapacity();
+                s.install_failed = f.install_failed;
                 if (f.stopped or f.message.len == 0) {
                     s.phase = .idle;
                 } else {
@@ -312,6 +369,7 @@ pub const State = struct {
             }
             if (s.local_url.items.len > 0 and s.phase.running()) {
                 ui.textf(c, .{ .size = 12, .color = th.muted }, "Forwarding to {s}", .{s.local_url.items});
+                if (s.bin_from_path) ui.textf(c, .{ .size = 12, .color = th.muted, .wrap = true }, "Using {s}", .{s.bin_in_use.items});
             }
         }
 
@@ -329,8 +387,12 @@ pub const State = struct {
             .failed => if (s.message.items.len > 0) {
                 ui.card(c, .{ .width = .fill, .padding = .all(14), .gap = 6, .border = th.danger });
                 defer ui.end(c);
-                ui.text(c, "The tunnel stopped", .{ .size = 13, .weight = .semibold, .color = th.danger });
+                ui.text(c, if (s.install_failed) "Could not install cloudflared" else "The tunnel stopped", .{ .size = 13, .weight = .semibold, .color = th.danger });
                 ui.text(c, s.message.items, .{ .size = 12, .wrap = true, .mono = true });
+                if (s.install_failed) {
+                    ui.text(c, "Download cloudflared yourself, then choose the file.", .{ .size = 12, .wrap = true, .color = th.muted });
+                    s.manualInstall(c);
+                }
             },
             else => {},
         }
@@ -366,6 +428,17 @@ pub const State = struct {
             if (ui.button(c, "Accept and install", .{ .variant = .primary }).clicked) s.accept();
             if (ui.button(c, "Cancel", .{ .variant = .ghost }).clicked) s.decline();
         }
+        ui.divider(c);
+        ui.text(c, "No access to GitHub? Download cloudflared yourself, then choose the file.", .{ .size = 12, .wrap = true, .color = th.muted });
+        s.manualInstall(c);
+    }
+
+    /// Choose cloudflared… and the release page, for a download by hand.
+    fn manualInstall(s: *State, c: *ui.Context) void {
+        ui.row(c, .{ .gap = 14, .align_items = .center });
+        defer ui.end(c);
+        if (ui.button(c, "Choose cloudflared…", .{ .size = 13 }).clicked) s.chooseFile();
+        if (ui.link(c, "Download page", .{ .size = 12 })) s.openDownloadPage();
     }
 
     fn urlCard(s: *State, c: *ui.Context) void {

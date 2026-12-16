@@ -99,8 +99,39 @@ pub fn install(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.M
         defer file.close(io);
         try download(gpa, io, env, url, file, progress, cancelled);
     }
+    try place(gpa, io, tmp, std.mem.endsWith(u8, name, ".tgz"), to, false);
+}
 
-    if (std.mem.endsWith(u8, name, ".tgz")) {
+/// Installs a cloudflared the user downloaded by hand to `to`: the binary,
+/// or macOS's `.tgz`. It is copied, made executable, and must answer
+/// `--version` as cloudflared does (`error.NotCloudflared` otherwise).
+pub fn installFrom(gpa: std.mem.Allocator, io: Io, src: []const u8, to: []const u8) !void {
+    const cwd = Io.Dir.cwd();
+    if (std.fs.path.dirname(to)) |dir| try cwd.createDirPath(io, dir);
+    const tmp = try std.fmt.allocPrint(gpa, "{s}.copy", .{to});
+    defer gpa.free(tmp);
+    defer cwd.deleteFile(io, tmp) catch {};
+    {
+        var in = try cwd.openFile(io, src, .{});
+        defer in.close(io);
+        var out = try cwd.createFile(io, tmp, .{ .permissions = .executable_file });
+        defer out.close(io);
+        var in_buf: [64 << 10]u8 = undefined;
+        var out_buf: [64 << 10]u8 = undefined;
+        var r = in.reader(io, &in_buf);
+        var w = out.writer(io, &out_buf);
+        _ = try r.interface.streamRemaining(&w.interface);
+        try w.interface.flush();
+    }
+    const tgz = std.ascii.endsWithIgnoreCase(src, ".tgz") or std.ascii.endsWithIgnoreCase(src, ".tar.gz");
+    try place(gpa, io, tmp, tgz, to, true);
+}
+
+/// Moves the binary at `tmp` (or the one in the `.tgz` at `tmp`) to `to`,
+/// after checking it is cloudflared when `check`.
+fn place(gpa: std.mem.Allocator, io: Io, tmp: []const u8, tgz: bool, to: []const u8, check: bool) !void {
+    const cwd = Io.Dir.cwd();
+    if (tgz) {
         // macOS ships tar; the archive holds a single `cloudflared`.
         const dir = try std.fmt.allocPrint(gpa, "{s}.d", .{to});
         defer gpa.free(dir);
@@ -116,11 +147,43 @@ pub fn install(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.M
         if (term != .exited or term.exited != 0) return error.ExtractFailed;
         const extracted = try std.fs.path.join(gpa, &.{ dir, "cloudflared" });
         defer gpa.free(extracted);
+        if (check) try verify(gpa, io, extracted);
         try cwd.rename(extracted, cwd, to, io);
     } else {
+        if (check) try verify(gpa, io, tmp);
         try cwd.rename(tmp, cwd, to, io);
     }
 }
+
+/// Whether `path` runs and says `cloudflared version ...`.
+pub fn verify(gpa: std.mem.Allocator, io: Io, path: []const u8) !void {
+    const r = std.process.run(gpa, io, .{
+        .argv = &.{ path, "--version" },
+        .stdout_limit = .limited(64 << 10),
+        .stderr_limit = .limited(64 << 10),
+        .create_no_window = true,
+    }) catch return error.NotCloudflared;
+    defer gpa.free(r.stdout);
+    defer gpa.free(r.stderr);
+    if (std.ascii.findIgnoreCase(r.stdout, "cloudflared version") == null and
+        std.ascii.findIgnoreCase(r.stderr, "cloudflared version") == null) return error.NotCloudflared;
+}
+
+/// A `cloudflared` on the PATH (Homebrew, winget, a Linux package), or null.
+/// Caller frees it.
+pub fn findInPath(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.Map) !?[]u8 {
+    const path = env.get("PATH") orelse env.get("Path") orelse return null;
+    var it = std.mem.tokenizeScalar(u8, path, std.fs.path.delimiter);
+    while (it.next()) |dir| {
+        const candidate = try std.fs.path.join(gpa, &.{ dir, "cloudflared" ++ exe_suffix });
+        if (exists(io, candidate)) return candidate;
+        gpa.free(candidate);
+    }
+    return null;
+}
+
+/// The release's page, to download cloudflared by hand.
+pub const release_page = "https://github.com/cloudflare/cloudflared/releases/tag/" ++ version;
 
 fn download(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.Map, url: []const u8, file: Io.File, progress: ?Progress, cancelled: *const std.atomic.Value(bool)) !void {
     var client: std.http.Client = .{ .allocator = gpa, .io = io };
@@ -176,4 +239,60 @@ test binPath {
     defer std.testing.allocator.free(p);
     // `\` on Windows.
     try std.testing.expectEqualStrings("/cache/ctun" ++ std.fs.path.sep_str ++ "cloudflared." ++ version ++ exe_suffix, p);
+}
+
+const fake_cloudflared =
+    \\#!/bin/sh
+    \\[ "$1" = "--version" ] && echo "cloudflared version 2026.12.0 (built 2026-12-01)"
+    \\
+;
+
+test findInPath {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "cloudflared", .data = fake_cloudflared });
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(dir);
+
+    var env: std.process.Environ.Map = .init(gpa);
+    defer env.deinit();
+    const path = try std.fmt.allocPrint(gpa, "/nonexistent:{s}", .{dir});
+    defer gpa.free(path);
+    try env.put("PATH", path);
+    const found = (try findInPath(gpa, io, &env)).?;
+    defer gpa.free(found);
+    try std.testing.expect(std.mem.endsWith(u8, found, "/cloudflared"));
+
+    try env.put("PATH", "/nonexistent");
+    try std.testing.expect(try findInPath(gpa, io, &env) == null);
+}
+
+test installFrom {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Downloaded by a browser: not executable yet.
+    try tmp.dir.writeFile(io, .{ .sub_path = "downloaded", .data = fake_cloudflared });
+    try tmp.dir.writeFile(io, .{ .sub_path = "notes.txt", .data = "hello" });
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(dir);
+    const src = try std.fs.path.join(gpa, &.{ dir, "downloaded" });
+    defer gpa.free(src);
+    const to = try std.fs.path.join(gpa, &.{ dir, "cache", "cloudflared.test" });
+    defer gpa.free(to);
+
+    try installFrom(gpa, io, src, to);
+    try verify(gpa, io, to);
+
+    const bad = try std.fs.path.join(gpa, &.{ dir, "notes.txt" });
+    defer gpa.free(bad);
+    const to2 = try std.fs.path.join(gpa, &.{ dir, "cache", "other" });
+    defer gpa.free(to2);
+    try std.testing.expectError(error.NotCloudflared, installFrom(gpa, io, bad, to2));
+    try std.testing.expect(!exists(io, to2));
 }

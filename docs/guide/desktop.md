@@ -18,10 +18,18 @@ the GPU: no webview, no Node.js. A release build is about 1 MB.
 - **Local server:** a port (`3000`), a host and port (`localhost:5173`) or
   a URL (`https://127.0.0.1:8443`), with the same rules as the CLI. Press
   Enter or **Start**.
-- **cloudflared:** on first use the app asks you to accept Cloudflare's
-  license, terms and privacy policy, then downloads cloudflared with a
-  progress bar. It uses the same cache folder as the CLI, so a binary one of
-  them downloaded serves the other.
+- **cloudflared:** the app uses, in this order:
+  1. the cloudflared ctun downloaded before, in the cache folder it shares
+     with the CLI, so a binary one of them downloaded serves the other;
+  2. a `cloudflared` on the `PATH`, installed with Homebrew, winget or a
+     Linux package;
+  3. otherwise it asks you to accept Cloudflare's license, terms and privacy
+     policy, then downloads cloudflared with a progress bar.
+- **No access to GitHub?** **Download page** opens cloudflared's release
+  page; download it on any machine, then **Choose cloudflared…** and pick
+  the binary (or macOS's `.tgz`). The app checks that it answers
+  `--version` as cloudflared, copies it to its cache folder and starts. Both
+  show next to the download, and again when a download fails.
 - **The public URL** shows up as soon as cloudflared prints it, with
   **Copy**, **Open in browser** and a QR code for phones. The status turns
   to **Online** once the first edge connection is registered, with its

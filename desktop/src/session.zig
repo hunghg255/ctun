@@ -23,7 +23,13 @@ pub const Event = union(enum) {
     url: []const u8,
     connected: logline.Connection,
     /// The last event. `message` says why, when it failed or exited by itself.
-    finished: struct { code: ?u8 = null, message: []const u8 = "", stopped: bool = false },
+    finished: struct {
+        code: ?u8 = null,
+        message: []const u8 = "",
+        stopped: bool = false,
+        /// It failed while downloading cloudflared: offer to pick one by hand.
+        install_failed: bool = false,
+    },
 };
 
 pub const Listener = struct {
@@ -61,6 +67,8 @@ pub const Session = struct {
     /// Once the main thread stops listening (the app quits), events are dropped.
     detached: std.atomic.Value(bool) = .init(false),
     last_percent: i32 = -1,
+    /// Downloading cloudflared, for `finished.install_failed`.
+    installing: bool = false,
 
     pub fn create(gpa: std.mem.Allocator, io: Io, env: *const std.process.Environ.Map, opts: Options, listener: Listener) !*Session {
         const s = try gpa.create(Session);
@@ -124,7 +132,7 @@ pub const Session = struct {
                 const msg = if (stopped) "" else if (why.len > 0) why else "cloudflared exited";
                 s.post(.{ .finished = .{ .code = code, .message = msg, .stopped = stopped } });
             },
-            .failed => |err| s.post(.{ .finished = .{ .message = if (stopped) "" else describe(err), .stopped = stopped } }),
+            .failed => |err| s.post(.{ .finished = .{ .message = if (stopped) "" else describe(err), .stopped = stopped, .install_failed = s.installing } }),
         }
     }
 
@@ -133,7 +141,9 @@ pub const Session = struct {
     fn work(s: *Session, last_error: *[512]u8, last_error_len: *usize) Result {
         if (!cloudflared.exists(s.io, s.bin_path)) {
             s.post(.installing);
+            s.installing = true;
             cloudflared.install(s.gpa, s.io, s.env, s.bin_path, .{ .ctx = s, .func = onProgress }, &s.cancelled) catch |err| return .{ .failed = err };
+            s.installing = false;
         }
         if (s.cancelled.load(.acquire)) return .{ .exited = null };
 
@@ -263,6 +273,7 @@ pub fn describe(err: anyerror) []const u8 {
         error.IncompleteDownload => "The cloudflared download was cut short",
         error.ExtractFailed => "Could not extract cloudflared",
         error.FileNotFound => "cloudflared was not found",
+        error.NotCloudflared => "That file is not cloudflared",
         error.AccessDenied, error.PermissionDenied => "cloudflared is not allowed to run",
         error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.HostUnreachable, error.TemporaryNameServerFailure, error.NameServerFailure, error.UnknownHostName, error.ReadFailed => "Network error while downloading cloudflared",
         else => @errorName(err),

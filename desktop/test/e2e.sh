@@ -35,9 +35,15 @@ run failed "$fail" 8080 --myzig-script="live:1.5;visible:Error;visible:The tunne
 run consent "$work/empty" --myzig-script="click:Start;visible:Accept and install"
 run invalid "$work/empty" 70000 --myzig-script="visible:Error"
 
+# No download yet, but cloudflared on the PATH (Homebrew, a package).
+mkdir -p "$work/bin"
+cp "$here/fake/online.sh" "$work/bin/cloudflared"
+chmod +x "$work/bin/cloudflared"
+PATH="$work/bin:$PATH" run path "$work/empty2" 8080 --myzig-script="live:2;visible:Online;visible:Using $work/bin/cloudflared"
+
 # cloudflared must not outlive the app.
 sleep 0.5
-if pgrep -f "$work/online/cloudflared" >/dev/null; then
+if pgrep -f "$work/online/cloudflared" >/dev/null || pgrep -f "$work/bin/cloudflared" >/dev/null; then
   echo "cloudflared is still running" >&2
   exit 1
 fi
