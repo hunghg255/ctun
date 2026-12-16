@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
     // Zig finds the macOS SDK by itself only for the native target. A Mac
     // building for an explicit one (`myzig build --arch universal` passes
     // aarch64-macos, then x86_64-macos) gets the SDK's paths from xcrun.
-    if (target.result.os.tag == .macos and builtin.os.tag == .macos and b.sysroot == null) {
+    if (target.result.os.tag == .macos and builtin.os.tag == .macos) {
         const sdk = std.mem.trim(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), " \r\n");
         for ([_]*std.Build.Module{ root, dep.module("myzig"), dep.module("mainthread") }) |m| {
             m.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
