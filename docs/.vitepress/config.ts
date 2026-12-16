@@ -37,7 +37,7 @@ const config: UserConfig = defineConfig({
     socialLinks: [{ icon: "github", link: repo }],
     search: { provider: "local" },
     editLink: {
-      pattern: `${repo}/edit/main/docs/:path`,
+      pattern: `${repo}/edit/master/docs/:path`,
       text: "Edit this page on GitHub",
     },
     footer: {
