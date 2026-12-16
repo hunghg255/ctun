@@ -2,11 +2,15 @@ name: release-desktop
 
 # A `desktop-v<version>` tag (pushed, or made with a release on GitHub)
 # packages the desktop app with `myzig build` and attaches the packages to
-# that tag's release. A manual run packages it without releasing.
+# that tag's release. A manual run, or a pull request changing the
+# packaging, packages it without releasing.
 on:
   push:
     tags:
       - "desktop-v*"
+  # Packaging changes are tried on their pull request, without releasing.
+  pull_request:
+    paths: [".github/workflows/release-desktop.yml", "desktop/myzig.zon"]
   workflow_dispatch:
 
 permissions:
