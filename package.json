@@ -1,6 +1,6 @@
 {
   "name": "ctun",
-  "version": "0.0.7",
+  "version": "0.1.0",
   "description": "Tunnel your local HTTP(s) server to the world! Powered by Cloudflare Quick Tunnels.",
   "keywords": [
     "Cloudflare",
@@ -43,12 +43,12 @@
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
-    "start": "npm run build && node bin/ctun.mjs --port 3000",
+    "start": "pnpm build && node bin/ctun.mjs --port 3000",
     "lint": "oxlint && oxfmt --check",
     "lint:fix": "oxlint --fix && oxfmt",
     "format": "oxfmt",
     "typecheck": "tsc --noEmit",
-    "test": "npm run lint && npm run typecheck && vitest run",
+    "test": "pnpm lint && pnpm typecheck && vitest run",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
@@ -68,10 +68,12 @@
     "oxlint": "^1.98.0",
     "tsdown": "^0.23.10",
     "typescript": "^7.0.2",
+    "vite": "^7.3.8",
     "vitepress": "^1.6.4",
     "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "packageManager": "pnpm@10.28.0"
 }

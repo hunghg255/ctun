@@ -20,7 +20,7 @@
   },
   "overrides": [
     {
-      "files": ["bin/**"],
+      "files": ["bin/**", "docs/.vitepress/theme/**"],
       "rules": {
         "import/no-unassigned-import": "off"
       }

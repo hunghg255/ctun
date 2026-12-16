@@ -61,6 +61,7 @@ async function ensureCloudflared(opts: TunnelOptions): Promise<boolean> {
   const accepted =
     opts.acceptCloudflareNotice ||
     process.env.CTUN_ACCEPT_CLOUDFLARE_NOTICE === "1" ||
+    Boolean(process.env.UNTUN_ACCEPT_CLOUDFLARE_NOTICE) ||
     (await consola.prompt(
       "Do you agree with the above terms and wish to install the binary from GitHub?",
       { type: "confirm", initial: true, cancel: "null" },
