@@ -1,0 +1,97 @@
+name: release-desktop
+
+# A `desktop-v<version>` tag (pushed, or made with a release on GitHub)
+# packages the desktop app with `myzig build` and attaches the packages to
+# that tag's release. A manual run packages it without releasing.
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, platform: macos, arch: universal }
+          - { os: ubuntu-latest, platform: linux, arch: x86_64 }
+          - { os: ubuntu-latest, platform: linux, arch: aarch64 }
+          - { os: ubuntu-latest, platform: windows, arch: x86_64 }
+          - { os: ubuntu-latest, platform: windows, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION=$(sed -n 's/^ *\.version = "\(.*\)",/\1/p' build.zig.zon)
+          [ "desktop-v$VERSION" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != desktop-v$VERSION (build.zig.zon)"; exit 1; }
+
+      - name: The myzig CLI, at the commit the app builds with
+        run: |
+          SHA=$(sed -n 's#.*myzig/archive/\([0-9a-f]*\)\.tar\.gz.*#\1#p' build.zig.zon)
+          git init -q "$RUNNER_TEMP/myzig"
+          git -C "$RUNNER_TEMP/myzig" fetch -q --depth 1 https://github.com/hunghg255/myzig "$SHA"
+          git -C "$RUNNER_TEMP/myzig" checkout -q FETCH_HEAD
+          (cd "$RUNNER_TEMP/myzig/cli" && zig build -Doptimize=ReleaseSmall)
+          echo "$RUNNER_TEMP/myzig/cli/zig-out/bin" >> "$GITHUB_PATH"
+
+      - name: NSIS, for the Windows installer
+        if: matrix.platform == 'windows'
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - run: myzig build --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ctun-desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            desktop/dist/*/*.dmg
+            desktop/dist/*/*.zip
+            desktop/dist/*/*.exe
+            desktop/dist/*/*.tar.gz
+            desktop/dist/*/*.deb
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION=${GITHUB_REF_NAME#desktop-v}
+          cat > notes.md <<EOF
+          The ctun desktop app ${VERSION}: tunnel a local server through a Cloudflare Quick Tunnel from a window. See the [guide](https://hunghg255.github.io/ctun/guide/desktop).
+
+          | System | Download |
+          | --- | --- |
+          | macOS 12+ (Apple silicon and Intel) | \`ctun-${VERSION}-universal.dmg\` |
+          | Windows 10+ | \`ctun-setup-${VERSION}-x86_64.exe\` (installer) or \`ctun-portable-${VERSION}-x86_64.zip\`; \`aarch64\` for ARM |
+          | Linux (GTK 3) | \`ctun_${VERSION}_amd64.deb\` or \`ctun-${VERSION}-linux-x86_64.tar.gz\`; \`arm64\` / \`aarch64\` for ARM |
+
+          The builds are not signed yet. On macOS, right-click the app and choose **Open** the first time. On Windows, choose **More info** then **Run anyway**.
+          EOF
+          # A release made on GitHub for this tag is kept; else one is made.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "ctun desktop $VERSION" --notes-file notes.md --latest=false
+          gh release upload "$GITHUB_REF_NAME" packages/* --clobber

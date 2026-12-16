@@ -9,6 +9,8 @@
     "desktop/zig-out",
     "desktop/zig-pkg",
     "desktop/.zig-cache",
+    "desktop/dist",
+    "desktop/.myzig",
     "package-lock.json"
   ]
 }

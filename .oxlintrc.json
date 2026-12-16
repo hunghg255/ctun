@@ -17,7 +17,9 @@
     "docs/.vitepress/dist",
     "desktop/zig-out",
     "desktop/zig-pkg",
-    "desktop/.zig-cache"
+    "desktop/.zig-cache",
+    "desktop/dist",
+    "desktop/.myzig"
   ],
   "rules": {
     "no-console": "off",
