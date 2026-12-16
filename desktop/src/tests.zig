@@ -236,3 +236,37 @@ test "the log keeps the last lines" {
     try t.expectEqualStrings("line 100", tun.logs.items[0]);
     try t.expectEqualStrings("line 399", tun.logs.items[299]);
 }
+
+test "a timeout stays an error once its session reports stopped" {
+    var s = newState();
+    defer freeState(&s);
+    var tst: ui.Tester = undefined;
+    try tester(&s, &tst);
+    defer tst.deinit();
+
+    const tun = try addTunnel(&s, "http://192.168.7.228/");
+    tun.apply(.started);
+    tun.apply(.{ .log = "INF precheck complete hard_fail=false suggested_protocol=quic" });
+    // What startTimedOut leaves, before the session's last event.
+    tun.timed_out = true;
+    tun.set(&tun.message, "Cloudflare gave no quick tunnel within 90 seconds.");
+    tun.phase = .failed;
+    tun.apply(.{ .finished = .{ .stopped = true } });
+    tst.frame();
+    try t.expectEqual(main.Phase.failed, tun.phase);
+    try t.expect(tst.hasText("Error"));
+    try t.expect(tst.containsText("gave no quick tunnel"));
+    try t.expect(!tst.hasText("Stopped"));
+}
+
+test "a tunnel waiting only for its DNS is not timed out" {
+    var s = newState();
+    defer freeState(&s);
+    const tun = try addTunnel(&s, "http://localhost:3000");
+    tun.apply(.{ .url = "https://one-two-three.trycloudflare.com" });
+    tun.apply(.{ .connected = .{ .id = "x" } });
+    try t.expectEqual(main.Phase.connecting, tun.phase);
+    tun.startTimedOut();
+    try t.expectEqual(main.Phase.connecting, tun.phase);
+    try t.expect(!tun.timed_out);
+}

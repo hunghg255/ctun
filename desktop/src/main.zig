@@ -11,10 +11,12 @@ const target = @import("target.zig");
 const session_mod = @import("session.zig");
 const Session = session_mod.Session;
 
-pub const version = "0.2.0";
+pub const version = "0.2.1";
 
-/// How long cloudflared has to give a URL and an edge connection.
-const start_timeout_ms = 60_000;
+/// How long cloudflared has to give a URL and an edge connection
+/// (`CTUN_START_TIMEOUT_MS` changes it). Cloudflare's quick tunnel service
+/// is slow at times; waiting for the URL's DNS is not counted.
+const default_start_timeout_ms = 90_000;
 /// How long a stopping cloudflared has before it is killed.
 const stop_grace_ms = 5_000;
 const max_log_lines = 300;
@@ -70,6 +72,9 @@ pub const Tunnel = struct {
     show_logs: bool = false,
     /// Remove was clicked: taken out of the list after the frame's cards.
     removing: bool = false,
+    /// The app stopped it for taking too long: its failure is the timeout,
+    /// not the "stopped" its session reports.
+    timed_out: bool = false,
 
     fn gpa(t: *Tunnel) std.mem.Allocator {
         return t.state.gpa;
@@ -103,6 +108,7 @@ pub const Tunnel = struct {
         t.install_failed = false;
         t.connected = false;
         t.dns = null;
+        t.timed_out = false;
         for (t.logs.items) |l| t.gpa().free(l);
         t.logs.clearRetainingCapacity();
         t.run +%= 1;
@@ -117,7 +123,7 @@ pub const Tunnel = struct {
         };
         t.session = session;
         t.phase = .starting;
-        t.state.after(start_timeout_ms, t, .start_timeout);
+        t.state.after(t.state.start_timeout_ms, t, .start_timeout);
     }
 
     pub fn stop(t: *Tunnel) void {
@@ -185,7 +191,9 @@ pub const Tunnel = struct {
             .finished => |f| {
                 t.public_url.clearRetainingCapacity();
                 t.install_failed = f.install_failed;
-                if (f.stopped or f.message.len == 0) {
+                if (t.timed_out) {
+                    t.phase = .failed; // keeps the timeout's message
+                } else if (f.stopped or f.message.len == 0) {
                     t.phase = .stopped;
                 } else {
                     t.set(&t.message, f.message);
@@ -221,13 +229,20 @@ pub const Tunnel = struct {
         };
     }
 
-    /// Gives up on a tunnel that is not online in time.
-    fn startTimedOut(t: *Tunnel) void {
+    /// Gives up on a tunnel that has no URL or no edge connection in time.
+    /// One that only waits for its DNS keeps going: it works already.
+    pub fn startTimedOut(t: *Tunnel) void {
         switch (t.phase) {
             .starting, .connecting => {
+                if (t.connected) return;
                 const session = t.session orelse return;
+                t.timed_out = true;
                 session.stop(true);
-                t.fail("Timed out waiting for the tunnel. Check your connection and try again.");
+                const secs = t.state.start_timeout_ms / 1000;
+                t.fail(if (t.public_url.items.len == 0)
+                    t.state.print("Cloudflare gave no quick tunnel within {d} seconds. Its service is busy at times: press Restart to try again.", .{secs})
+                else
+                    t.state.print("cloudflared could not connect to Cloudflare's edge within {d} seconds. Check that this network allows it (port 7844), then press Restart.", .{secs}));
                 t.state.redraw();
             },
             else => {},
@@ -273,7 +288,7 @@ pub const Tunnel = struct {
                 ui.text(c, "Starting cloudflared…", .{ .size = 13, .color = th.muted });
             },
             .failed => {
-                ui.text(c, if (t.install_failed) "Could not install cloudflared" else "The tunnel stopped", .{ .size = 13, .weight = .semibold, .color = th.danger });
+                ui.text(c, if (t.install_failed) "Could not install cloudflared" else if (t.timed_out) "Timed out" else "The tunnel stopped", .{ .size = 13, .weight = .semibold, .color = th.danger });
                 ui.text(c, t.message.items, .{ .size = 12, .wrap = true, .mono = true });
                 if (t.install_failed) {
                     ui.text(c, "Download cloudflared yourself, then choose the file.", .{ .size = 12, .wrap = true, .color = th.muted });
@@ -348,6 +363,8 @@ pub const State = struct {
     consent: bool = false,
     pending: std.ArrayList(u8) = .empty,
     toasts: ui.Toasts = .{},
+    start_timeout_ms: u64 = default_start_timeout_ms,
+    print_buf: [256]u8 = undefined,
     /// Timers not fired yet, freed with the state when the app quits first.
     timers: std.ArrayList(*Timer) = .empty,
 
@@ -365,6 +382,11 @@ pub const State = struct {
 
     fn redraw(s: *State) void {
         if (s.window) |w| w.redraw();
+    }
+
+    /// A short message, valid until the next call.
+    fn print(s: *State, comptime fmt: []const u8, args: anytype) []const u8 {
+        return std.fmt.bufPrint(&s.print_buf, fmt, args) catch fmt;
     }
 
     fn setError(s: *State, why: []const u8) void {
@@ -751,6 +773,7 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(bin_path);
 
     var state: State = .{ .gpa = gpa, .io = app.io, .env = init.environ_map, .bin_path = bin_path };
+    if (init.environ_map.get("CTUN_START_TIMEOUT_MS")) |ms| state.start_timeout_ms = std.fmt.parseInt(u64, ms, 10) catch default_start_timeout_ms;
     defer state.deinit();
     defer state.shutdown();
 

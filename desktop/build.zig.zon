@@ -1,6 +1,6 @@
 .{
     .name = .ctun_desktop,
-    .version = "0.2.0",
+    .version = "0.2.1",
     .fingerprint = 0xf62876bc14e3d0c5,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{

@@ -66,6 +66,14 @@ anyway**.
 `ctun 3000 5173` on the command line opens the app and starts a tunnel to
 each.
 
+### "Timed out" after the prechecks
+
+cloudflared's prechecks passed (`precheck complete hard_fail=false`), but
+Cloudflare handed out no quick tunnel in time: its free service is busy at
+times. Press **Restart**. A tunnel waits 90 seconds for its URL and first
+edge connection (`CTUN_START_TIMEOUT_MS` changes it); waiting for the URL's
+DNS does not count.
+
 ### "This site can't be reached" (`ERR_NAME_NOT_RESOLVED`)
 
 The URL was opened before its hostname resolved, and the system kept the
