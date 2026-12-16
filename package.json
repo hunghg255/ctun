@@ -1,6 +1,6 @@
 {
   "name": "ctun",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Tunnel your local HTTP(s) server to the world! Powered by Cloudflare Quick Tunnels.",
   "keywords": [
     "Cloudflare",
@@ -16,7 +16,7 @@
     "url": "git+https://github.com/hunghg255/ctun.git"
   },
   "bin": {
-    "ctun": "./bin/ctun.mjs"
+    "ctun": "bin/ctun.mjs"
   },
   "files": [
     "dist",
