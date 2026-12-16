@@ -1,0 +1,17 @@
+.{
+    .name = .ctun_desktop,
+    .version = "0.1.0",
+    .fingerprint = 0xf62876bc14e3d0c5,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .myzig = .{
+            .url = "https://github.com/hunghg255/myzig/archive/55bf397cf17b58b5afee8a118c54af06667843bd.tar.gz",
+            .hash = "myzig-0.1.28-FwaFfIFDegDkTslwVW0CCrYLh4rfWeuFKC8osKpRXf-R",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

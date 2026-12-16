@@ -20,6 +20,7 @@ const config: UserConfig = defineConfig({
       { text: "Guide", link: "/guide/getting-started" },
       { text: "CLI", link: "/guide/cli" },
       { text: "API", link: "/guide/api" },
+      { text: "Desktop", link: "/guide/desktop" },
       { text: "npm", link: "https://www.npmjs.com/package/ctun" },
     ],
     sidebar: [
@@ -29,6 +30,7 @@ const config: UserConfig = defineConfig({
           { text: "Getting started", link: "/guide/getting-started" },
           { text: "CLI", link: "/guide/cli" },
           { text: "API", link: "/guide/api" },
+          { text: "Desktop app", link: "/guide/desktop" },
           { text: "How it works", link: "/guide/how-it-works" },
           { text: "Troubleshooting", link: "/guide/troubleshooting" },
         ],

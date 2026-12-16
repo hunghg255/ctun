@@ -6,6 +6,9 @@
     "coverage",
     "docs/.vitepress/cache",
     "docs/.vitepress/dist",
+    "desktop/zig-out",
+    "desktop/zig-pkg",
+    "desktop/.zig-cache",
     "package-lock.json"
   ]
 }

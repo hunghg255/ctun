@@ -68,6 +68,18 @@ if (tunnel) {
 | `acceptCloudflareNotice` | `false`                          | Skip the license prompt when installing       |
 | `timeout`                | `60000`                          | Max ms to wait for the URL / first connection |
 
+## Desktop app
+
+A native window for macOS, Windows and Linux, built with Zig and
+[myzig](https://github.com/hunghg255/myzig) (about 1 MB, no webview): type a
+port, press **Start**, then copy the URL or scan its QR code. It shares
+cloudflared with the CLI. See [`desktop/`](./desktop) and the
+[docs](https://hunghg255.github.io/ctun/guide/desktop).
+
+```sh
+cd desktop && zig build run   # Zig 0.17.0
+```
+
 ## Development
 
 ```sh
